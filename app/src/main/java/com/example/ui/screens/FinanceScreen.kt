@@ -33,15 +33,23 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,24 +74,38 @@ import com.example.ui.theme.MetricLargeStyle
 import com.example.ui.theme.MetricNumberStyle
 import com.example.ui.theme.SloyThemeExtras
 import com.example.util.Formatters
+import com.example.util.ImportPreview
 import kotlin.math.max
 
 @Composable
 fun FinanceScreen(
     uiState: MainUiState,
     onExportCsvReport: (Uri) -> Unit,
+    onParseCsvImport: (Uri, (ImportPreview?) -> Unit) -> Unit,
+    onApplyCsvImport: (ImportPreview, Boolean) -> Unit,
     onEditRecordClick: (PrintRecordEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val stats = uiState.stats
     val settings = uiState.settings
     val currency = settings.currency
+    var pendingImport by remember { mutableStateOf<ImportPreview?>(null) }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
     ) { uri ->
         if (uri != null) {
             onExportCsvReport(uri)
+        }
+    }
+
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onParseCsvImport(uri) { preview ->
+                pendingImport = preview
+            }
         }
     }
 
@@ -284,6 +306,34 @@ fun FinanceScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.finance_export_button))
                         }
+
+                        OutlinedButton(
+                            onClick = {
+                                openDocumentLauncher.launch(
+                                    arrayOf(
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "application/csv",
+                                        "text/plain",
+                                        "application/vnd.ms-excel",
+                                        "*/*",
+                                    )
+                                )
+                            },
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("import_csv_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.UploadFile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.finance_import_button))
+                        }
                     }
                 }
             }
@@ -444,6 +494,71 @@ fun FinanceScreen(
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    pendingImport?.let { preview ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text(stringResource(R.string.dialog_import_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.dialog_import_records, preview.records.size),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (preview.weighIns.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.dialog_import_weigh_ins, preview.weighIns.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    if (preview.settings.hasAnyValue) {
+                        Text(
+                            text = stringResource(R.string.dialog_import_settings),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.dialog_import_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            onApplyCsvImport(preview, true)
+                            pendingImport = null
+                        },
+                        modifier = Modifier.testTag("import_replace_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_import_replace),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            onApplyCsvImport(preview, false)
+                            pendingImport = null
+                        },
+                        modifier = Modifier.testTag("import_append_button"),
+                    ) {
+                        Text(stringResource(R.string.action_import_append))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingImport = null },
+                    modifier = Modifier.testTag("import_cancel_button"),
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -683,20 +798,20 @@ private fun FinanceBatchRowCard(
                 }
 
                 Text(
-                    text = if (record.hasAnySold) {
-                        stringResource(
+                    text = when {
+                        record.isPersonal -> stringResource(R.string.finance_op_personal)
+                        record.hasAnySold -> stringResource(
                             R.string.finance_op_income,
                             record.safeSoldQuantity,
                             Formatters.formatMoney(earned, currency),
                         )
-                    } else {
-                        stringResource(R.string.finance_op_no_sales)
+                        else -> stringResource(R.string.finance_op_no_sales)
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (record.hasAnySold) {
-                        SloyThemeExtras.colors.profitText
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        record.isPersonal -> MaterialTheme.colorScheme.secondary
+                        record.hasAnySold -> SloyThemeExtras.colors.profitText
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
             }

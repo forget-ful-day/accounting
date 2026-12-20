@@ -15,6 +15,12 @@ interface SpoolWeighInDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: SpoolWeighInEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entries: List<SpoolWeighInEntity>)
+
+    @Query("DELETE FROM spool_weigh_ins")
+    suspend fun deleteAll()
+
     @Delete
     suspend fun delete(entry: SpoolWeighInEntity)
 }

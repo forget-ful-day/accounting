@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -214,6 +215,59 @@ fun PrintFormFields(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
+                }
+            }
+
+            // «Для себя» checkbox row
+            Surface(
+                onClick = { onFormChange(form.copy(isPersonal = !form.isPersonal)) },
+                color = if (form.isPersonal) {
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (form.isPersonal) {
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${testTagPrefix}_personal_checkbox_row"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = form.isPersonal,
+                        onCheckedChange = { checked ->
+                            onFormChange(form.copy(isPersonal = checked))
+                        },
+                        modifier = Modifier.testTag("${testTagPrefix}_personal_checkbox"),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.label_for_self),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.label_for_self_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

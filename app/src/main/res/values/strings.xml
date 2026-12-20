@@ -17,6 +17,10 @@
     <string name="section_new_order">Новый заказ</string>
     <string name="toggle_on_order">На заказ</string>
     <string name="toggle_on_order_hint">Название, заказчик, количество, срок и предоплата</string>
+    <string name="label_for_self">Для себя</string>
+    <string name="label_for_self_hint">Не для продажи, но вес и расходы учитываются</string>
+    <string name="badge_for_self">ДЛЯ СЕБЯ</string>
+    <string name="label_for_self_card">Печать для себя — не для продажи</string>
     <string name="action_save">Сохранить</string>
     <string name="action_save_order">Сохранить заказ</string>
     <string name="action_save_changes">Сохранить изменения</string>
@@ -84,6 +88,8 @@
     <string name="error_gallery_unavailable">Не удалось открыть галерею на этом устройстве.</string>
     <string name="error_photo_save_failed">Не удалось сохранить фотографию. Попробуйте ещё раз.</string>
     <string name="error_export_failed">Не удалось сохранить таблицу отчёта.</string>
+    <string name="error_import_failed">Не удалось прочитать файл таблицы. Проверьте, что это CSV из приложения.</string>
+    <string name="error_import_empty">В выбранном файле не найдено данных для импорта.</string>
     <string name="msg_record_saved">Запись сохранена</string>
     <string name="msg_order_saved">Заказ сохранён</string>
     <string name="msg_order_completed">Заказ выполнен и перенесён в проданные</string>
@@ -91,6 +97,7 @@
     <string name="msg_record_deleted">Запись удалена</string>
     <string name="msg_settings_saved">Настройки сохранены</string>
     <string name="msg_export_success">Таблица сохранена</string>
+    <string name="msg_import_success">Данные из таблицы импортированы</string>
     <string name="msg_weigh_in_saved">Взвешивание сохранено</string>
     <string name="msg_weigh_in_deleted">Замер удалён</string>
 
@@ -211,13 +218,22 @@
     <string name="finance_sold_cost">Себестоимость проданного</string>
     <string name="finance_sold_profit">Чистая прибыль с продаж</string>
     <string name="finance_stock_value">Остаток в наличии (по себестоим.)</string>
-    <string name="finance_export_title">Выгрузка отчёта</string>
-    <string name="finance_export_subtitle">Сохраните таблицу CSV (открывается в Excel и Google Таблицах) со всеми записями, отходами и итогами в конце.</string>
+    <string name="finance_export_title">Экспорт и импорт таблицы</string>
+    <string name="finance_export_subtitle">Сохраняйте или восстанавливайте записи, замеры пластика, отходов и настройки из CSV (поддерживаются и старые версии таблицы).</string>
     <string name="finance_export_button">Скачать таблицу (CSV)</string>
+    <string name="finance_import_button">Импорт таблицы (CSV)</string>
+    <string name="dialog_import_title">Импорт данных из таблицы</string>
+    <string name="dialog_import_records">Найдено записей: %1$d</string>
+    <string name="dialog_import_weigh_ins">Замеров пластика: %1$d</string>
+    <string name="dialog_import_settings">Тарифы и вес тары будут обновлены из сводки.</string>
+    <string name="dialog_import_hint">«Добавить» сохранит текущие записи и пропустит дубликаты. «Заменить» полностью перезапишет список.</string>
+    <string name="action_import_append">Добавить</string>
+    <string name="action_import_replace">Заменить</string>
     <string name="finance_operations_title">Доходы и расходы по моделям</string>
     <string name="finance_op_expense">Расход (%1$d шт.): −%2$s</string>
     <string name="finance_op_income">Продано %1$d шт.: +%2$s</string>
     <string name="finance_op_no_sales">Пока не продано</string>
+    <string name="finance_op_personal">Для себя (не для продажи)</string>
 
     <!-- Settings Screen -->
     <string name="screen_settings_title">Опции</string>
@@ -243,7 +259,7 @@
     <string name="settings_offline_desc">База данных и фотографии моделей сохраняются только в приватной памяти приложения.</string>
     <string name="settings_storage_records">Карточек в базе: %1$d (всего %2$d шт.)</string>
     <string name="settings_storage_photos">Локальные фото: %1$d (%2$s)</string>
-    <string name="settings_app_version">Версия приложения: 5.0</string>
+    <string name="settings_app_version">Версия приложения: 6.0</string>
 
     <!-- Single currency: RUB -->
     <string name="currency_rub">Российский рубль</string>

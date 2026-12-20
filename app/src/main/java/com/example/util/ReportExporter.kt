@@ -25,6 +25,7 @@ object ReportExporter {
             "Заказчик",
             "Срок заказа",
             "Предоплата ($cur)",
+            "Для себя",
             "Количество (шт.)",
             "Вес партии (г)",
             "Вес 1 шт. (г)",
@@ -47,25 +48,31 @@ object ReportExporter {
 
         sorted.forEach { record ->
             val qty = record.safeQuantity
-            val soldQty = record.safeSoldQuantity
-            val remaining = record.remainingQuantity
+            val soldQty = if (record.isPersonal) 0 else record.safeSoldQuantity
+            val remaining = if (record.isPersonal) 0 else record.remainingQuantity
             val batchGrams = record.totalGrams
             val unitGrams = record.gramsPerUnit
             val plasticCost = if (record.isOrder && batchGrams <= 0.0) 0.0 else settings.plasticCostForGrams(batchGrams)
             val electricityCost = if (record.isOrder && batchGrams <= 0.0) 0.0 else settings.electricityCostForQuantity(qty)
             val batchCost = plasticCost + electricityCost
             val unitCost = if (qty > 0) batchCost / qty else 0.0
-            val salePrice = record.salePrice ?: 0.0
+            val salePrice = if (record.isPersonal) 0.0 else (record.salePrice ?: 0.0)
             val revenue = soldQty * salePrice
             val profit = soldQty * (salePrice - unitCost)
+            val typeLabel = when {
+                record.isOrder -> "Заказ"
+                record.isPersonal -> "Для себя"
+                else -> "Печать"
+            }
 
             val row = listOf(
                 Formatters.formatShortDate(record.printDateMillis),
-                if (record.isOrder) "Заказ" else "Печать",
+                typeLabel,
                 record.modelName,
                 record.customerName,
                 record.dueDateMillis?.let(Formatters::formatShortDate) ?: "",
                 if (record.prepayment > 0.0) Formatters.formatCsvNumber(record.prepayment) else "",
+                if (record.isPersonal) "Да" else "Нет",
                 qty.toString(),
                 Formatters.formatCsvNumber(batchGrams),
                 Formatters.formatCsvNumber(unitGrams),
@@ -75,7 +82,7 @@ object ReportExporter {
                 Formatters.formatCsvNumber(unitCost),
                 soldQty.toString(),
                 remaining.toString(),
-                if (soldQty > 0 || record.salePrice != null) Formatters.formatCsvNumber(salePrice) else "",
+                if (!record.isPersonal && (soldQty > 0 || record.salePrice != null)) Formatters.formatCsvNumber(salePrice) else "",
                 Formatters.formatCsvNumber(revenue),
                 Formatters.formatCsvNumber(profit),
             )
@@ -87,6 +94,7 @@ object ReportExporter {
         val totalsRow = listOf(
             "ИТОГО",
             "Записей: ${stats.totalBatches}",
+            "",
             "",
             "",
             "",
@@ -165,6 +173,36 @@ object ReportExporter {
             listOf("Тара банки отходов, г", Formatters.formatCsvNumber(settings.wasteBinTareGrams))
                 .joinToString(";") { escapeCsv(it) }
         )
+
+        if (weighIns.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine(
+                listOf(
+                    "ВЗВЕШИВАНИЯ",
+                    "Катушка 1 (г)",
+                    "Катушка 2 (г)",
+                    "Катушка 3 (г)",
+                    "Катушка 4 (г)",
+                    "Отходы (г)",
+                    "Тара катушки (г)",
+                    "Тара банки (г)",
+                ).joinToString(";") { escapeCsv(it) }
+            )
+            weighIns.sortedByDescending { it.dateMillis }.forEach { entry ->
+                sb.appendLine(
+                    listOf(
+                        Formatters.formatShortDate(entry.dateMillis),
+                        Formatters.formatCsvNumber(entry.spool1GrossGrams),
+                        Formatters.formatCsvNumber(entry.spool2GrossGrams),
+                        Formatters.formatCsvNumber(entry.spool3GrossGrams),
+                        Formatters.formatCsvNumber(entry.spool4GrossGrams),
+                        Formatters.formatCsvNumber(entry.wasteGrossGrams),
+                        Formatters.formatCsvNumber(entry.spoolTareGrams),
+                        Formatters.formatCsvNumber(entry.wasteTareGrams),
+                    ).joinToString(";") { escapeCsv(it) }
+                )
+            }
+        }
 
         return sb.toString()
     }

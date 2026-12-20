@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.TrendingDown
@@ -135,8 +136,8 @@ fun ModelsScreen(
             item(key = "filter_tabs") {
                 val modelRecords = uiState.modelRecords
                 val allCount = modelRecords.size
-                val unsoldCount = modelRecords.count { it.remainingQuantity > 0 }
-                val soldCount = modelRecords.count { it.hasAnySold }
+                val unsoldCount = modelRecords.count { !it.isPersonal && it.remainingQuantity > 0 }
+                val soldCount = modelRecords.count { !it.isPersonal && it.hasAnySold }
                 SingleChoiceSegmentedButtonRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -480,6 +481,18 @@ private fun ModelSaleCard(
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
+                        } else if (record.isPersonal) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.badge_for_self),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                         Text(
                             text = record.modelName,
@@ -616,7 +629,27 @@ private fun ModelSaleCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
-            if (totalQty == 1) {
+            if (record.isPersonal) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.label_for_self_card),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (totalQty == 1) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

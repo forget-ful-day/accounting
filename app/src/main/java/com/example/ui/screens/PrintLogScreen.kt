@@ -310,7 +310,8 @@ fun PrintLogScreen(
                                 form.prepaymentText.isNotBlank() ||
                                 form.quantity > 1 ||
                                 form.photoPath != null ||
-                                form.isOrder
+                                form.isOrder ||
+                                form.isPersonal
                             ) {
                                 {
                                     TextButton(

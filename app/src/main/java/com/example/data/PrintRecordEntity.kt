@@ -22,6 +22,7 @@ data class PrintRecordEntity(
     val dueDateMillis: Long? = null,
     val customerName: String = "",
     val prepayment: Double = 0.0,
+    val isPersonal: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {

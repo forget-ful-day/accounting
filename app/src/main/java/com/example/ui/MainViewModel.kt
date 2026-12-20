@@ -17,7 +17,9 @@ import com.example.data.SpoolWeighInEntity
 import com.example.data.StorageStats
 import com.example.ui.theme.ThemeMode
 import com.example.util.Formatters
+import com.example.util.ImportPreview
 import com.example.util.ReportExporter
+import com.example.util.ReportImporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,6 +76,7 @@ data class PrintFormState(
     val printDateMillis: Long = Formatters.todayLocalStartMillis(),
     val photoPath: String? = null,
     val isOrder: Boolean = false,
+    val isPersonal: Boolean = false,
     val dueDateMillis: Long = Formatters.todayLocalStartMillis(),
     val customerName: String = "",
     val prepaymentText: String = "",
@@ -108,8 +111,8 @@ data class MainUiState(
     val filteredModels: List<PrintRecordEntity>
         get() = when (modelFilter) {
             ModelFilter.ALL -> modelRecords
-            ModelFilter.UNSOLD -> modelRecords.filter { it.remainingQuantity > 0 }
-            ModelFilter.SOLD -> modelRecords.filter { it.hasAnySold }
+            ModelFilter.UNSOLD -> modelRecords.filter { !it.isPersonal && it.remainingQuantity > 0 }
+            ModelFilter.SOLD -> modelRecords.filter { !it.isPersonal && it.hasAnySold }
         }
 }
 
@@ -175,9 +178,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settings: AppSettings,
     ): PrintStats {
         val printedRecords = records.filter { !(it.isOrder && !it.isFullySold) && !(it.isOrder && it.totalGrams <= 0.0) }
+        val sellableRecords = printedRecords.filter { !it.isPersonal }
         val totalUnits = printedRecords.sumOf { it.safeQuantity }
-        val soldUnits = records.filter { !(it.isOrder && !it.isFullySold) }.sumOf { it.safeSoldQuantity }
-        val remainingUnits = printedRecords.sumOf { it.remainingQuantity }
+        val soldUnits = sellableRecords.sumOf { it.safeSoldQuantity }
+        val remainingUnits = sellableRecords.sumOf { it.remainingQuantity }
         val totalGrams = printedRecords.sumOf { it.totalGrams }
         val totalPlasticSpent = settings.plasticCostForGrams(totalGrams)
         val totalElectricitySpent = printedRecords.sumOf { settings.electricityCostForQuantity(it.safeQuantity) }
@@ -189,14 +193,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val totalSpent = totalPlasticSpent + totalElectricitySpent + latestWasteCost
 
-        val totalEarned = records.sumOf { record ->
+        val totalEarned = sellableRecords.sumOf { record ->
             record.safeSoldQuantity * (record.salePrice ?: 0.0)
         }
-        val soldCostBasis = printedRecords.sumOf { record ->
+        val soldCostBasis = sellableRecords.sumOf { record ->
             record.safeSoldQuantity * settings.unitCostFromBatch(record.totalGrams, record.safeQuantity)
         }
         val profitOnSold = totalEarned - soldCostBasis
-        val stockValueCost = printedRecords.sumOf { record ->
+        val stockValueCost = sellableRecords.sumOf { record ->
             record.remainingQuantity * settings.unitCostFromBatch(record.totalGrams, record.safeQuantity)
         }
 
@@ -309,6 +313,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     salePrice = null,
                     isOrder = false,
                     dueDateMillis = null,
+                    isPersonal = form.isPersonal,
                 )
             )
             refreshStorageStats()
@@ -326,7 +331,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val qty = form.quantity.coerceAtLeast(1)
         if (name.isEmpty()) return
 
-        val clampedSold = original.safeSoldQuantity.coerceIn(0, qty)
+        val clampedSold = if (form.isPersonal && !form.isOrder) 0 else original.safeSoldQuantity.coerceIn(0, qty)
 
         if (form.isOrder) {
             val prepayment = if (form.prepaymentText.isBlank()) {
@@ -353,6 +358,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     dueDateMillis = form.dueDateMillis,
                     customerName = form.customerName.trim(),
                     prepayment = prepayment,
+                    isPersonal = false,
                 )
                 repository.updateRecord(updated, previousPhotoPath = original.photoPath)
                 refreshStorageStats()
@@ -376,9 +382,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 note = "",
                 quantity = qty,
                 soldQuantity = clampedSold,
-                isSold = clampedSold >= qty,
+                isSold = !form.isPersonal && clampedSold >= qty,
+                salePrice = if (form.isPersonal) null else original.salePrice,
                 isOrder = false,
                 dueDateMillis = null,
+                isPersonal = form.isPersonal,
             )
             repository.updateRecord(updated, previousPhotoPath = original.photoPath)
             refreshStorageStats()
@@ -544,6 +552,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun parseCsvImport(uri: Uri, onResult: (ImportPreview?) -> Unit) {
+        val currentSettings = uiState.value.settings
+        viewModelScope.launch {
+            val preview = withContext(Dispatchers.IO) {
+                runCatching {
+                    val content = getApplication<Application>().contentResolver
+                        .openInputStream(uri)
+                        ?.use { input -> input.readBytes().toString(Charsets.UTF_8) }
+                        ?: return@runCatching null
+                    ReportImporter.parseCsv(
+                        rawContent = content,
+                        defaultSpoolTare = currentSettings.spoolTareGrams,
+                        defaultWasteBinTare = currentSettings.wasteBinTareGrams,
+                    )
+                }.getOrNull()
+            }
+            when {
+                preview == null -> {
+                    _messages.tryEmit(UiMessage.Text(R.string.error_import_failed))
+                    onResult(null)
+                }
+                preview.isEmpty -> {
+                    _messages.tryEmit(UiMessage.Text(R.string.error_import_empty))
+                    onResult(null)
+                }
+                else -> onResult(preview)
+            }
+        }
+    }
+
+    fun applyCsvImport(preview: ImportPreview, replaceExisting: Boolean) {
+        viewModelScope.launch {
+            val snapshot = uiState.value
+            if (replaceExisting) {
+                repository.replaceAllData(
+                    records = preview.records,
+                    weighIns = preview.weighIns,
+                )
+            } else {
+                val existingRecordKeys = snapshot.records.mapTo(mutableSetOf()) { it.dedupKey() }
+                val newRecords = preview.records.filter { existingRecordKeys.add(it.dedupKey()) }
+                val existingWeighKeys = snapshot.weighIns.mapTo(mutableSetOf()) { it.dedupKey() }
+                val newWeighIns = preview.weighIns.filter { existingWeighKeys.add(it.dedupKey()) }
+                repository.insertRecords(newRecords)
+                repository.insertWeighIns(newWeighIns)
+            }
+
+            preview.settings.pricePerKg?.let { repository.updatePricePerKg(it) }
+            preview.settings.overheadPerUnit?.let { repository.updateOverheadPerUnit(it) }
+            preview.settings.spoolTareGrams?.let { repository.updateSpoolTareGrams(it) }
+            preview.settings.wasteBinTareGrams?.let { repository.updateWasteBinTareGrams(it) }
+
+            refreshStorageStats()
+            _messages.tryEmit(UiMessage.Text(R.string.msg_import_success))
+        }
+    }
+
+    private fun PrintRecordEntity.dedupKey(): String =
+        "${modelName.trim().lowercase()}|$printDateMillis|${Math.round(gramsUsed * 10)}|$safeQuantity|$isOrder|$isPersonal|${customerName.trim().lowercase()}"
+
+    private fun SpoolWeighInEntity.dedupKey(): String =
+        "$dateMillis|${Math.round(spool1GrossGrams * 10)}|${Math.round(spool2GrossGrams * 10)}|${Math.round(spool3GrossGrams * 10)}|${Math.round(spool4GrossGrams * 10)}|${Math.round(wasteGrossGrams * 10)}"
 
     fun refreshStorageStats() {
         viewModelScope.launch {

@@ -67,6 +67,7 @@ fun EditPrintSheet(
                 printDateMillis = record.printDateMillis,
                 photoPath = record.photoPath,
                 isOrder = record.isOrder,
+                isPersonal = record.isPersonal,
                 dueDateMillis = record.dueDateMillis ?: Formatters.todayLocalStartMillis(),
                 customerName = record.customerName,
                 prepaymentText = if (record.prepayment > 0.0) Formatters.formatInputNumber(record.prepayment) else "",

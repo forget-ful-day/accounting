@@ -22,6 +22,12 @@ interface PrintRecordDao {
     @Delete
     suspend fun delete(record: PrintRecordEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(records: List<PrintRecordEntity>)
+
+    @Query("DELETE FROM print_records")
+    suspend fun deleteAll()
+
     @Query("SELECT * FROM print_records WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): PrintRecordEntity?
 }

@@ -390,6 +390,8 @@ private fun SloyApp(viewModel: MainViewModel) {
                         AppDestination.FINANCE -> FinanceScreen(
                             uiState = uiState,
                             onExportCsvReport = viewModel::exportCsvReport,
+                            onParseCsvImport = viewModel::parseCsvImport,
+                            onApplyCsvImport = viewModel::applyCsvImport,
                             onEditRecordClick = { record -> editingRecord = record },
                         )
 

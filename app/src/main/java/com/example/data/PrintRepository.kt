@@ -80,6 +80,26 @@ class PrintRepository(
 
     suspend fun deleteWeighIn(entry: SpoolWeighInEntity) = weighInDao.delete(entry)
 
+    suspend fun insertRecords(records: List<PrintRecordEntity>) {
+        if (records.isNotEmpty()) dao.insertAll(records)
+    }
+
+    suspend fun insertWeighIns(entries: List<SpoolWeighInEntity>) {
+        if (entries.isNotEmpty()) weighInDao.insertAll(entries)
+    }
+
+    suspend fun replaceAllData(
+        records: List<PrintRecordEntity>,
+        weighIns: List<SpoolWeighInEntity>,
+    ) {
+        dao.deleteAll()
+        if (records.isNotEmpty()) dao.insertAll(records)
+        if (weighIns.isNotEmpty()) {
+            weighInDao.deleteAll()
+            weighInDao.insertAll(weighIns)
+        }
+    }
+
     suspend fun updatePricePerKg(pricePerKg: Double) =
         settingsDataStore.updatePricePerKg(pricePerKg)
 
