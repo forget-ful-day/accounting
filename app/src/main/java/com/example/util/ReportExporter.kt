@@ -38,6 +38,7 @@ object ReportExporter {
             "Цена продажи 1 шт. ($cur)",
             "Выручка ($cur)",
             "Прибыль с проданного ($cur)",
+            "Файл фото",
         )
         sb.appendLine(headers.joinToString(";") { escapeCsv(it) })
 
@@ -64,6 +65,10 @@ object ReportExporter {
                 record.isPersonal -> "Для себя"
                 else -> "Печать"
             }
+            val photoFileName = record.photoPath
+                ?.takeIf { it.isNotBlank() }
+                ?.let { java.io.File(it).name }
+                .orEmpty()
 
             val row = listOf(
                 Formatters.formatShortDate(record.printDateMillis),
@@ -85,6 +90,7 @@ object ReportExporter {
                 if (!record.isPersonal && (soldQty > 0 || record.salePrice != null)) Formatters.formatCsvNumber(salePrice) else "",
                 Formatters.formatCsvNumber(revenue),
                 Formatters.formatCsvNumber(profit),
+                photoFileName,
             )
             sb.appendLine(row.joinToString(";") { escapeCsv(it) })
         }
@@ -111,6 +117,7 @@ object ReportExporter {
             "",
             Formatters.formatCsvNumber(stats.totalEarned),
             Formatters.formatCsvNumber(stats.profitOnSold),
+            "",
         )
         sb.appendLine(totalsRow.joinToString(";") { escapeCsv(it) })
 
@@ -171,6 +178,14 @@ object ReportExporter {
         )
         sb.appendLine(
             listOf("Тара банки отходов, г", Formatters.formatCsvNumber(settings.wasteBinTareGrams))
+                .joinToString(";") { escapeCsv(it) }
+        )
+        sb.appendLine(
+            listOf("Версия приложения", AppVersionInfo.VERSION_NAME)
+                .joinToString(";") { escapeCsv(it) }
+        )
+        sb.appendLine(
+            listOf("Формат бэкапа", AppVersionInfo.BACKUP_FORMAT_VERSION.toString())
                 .joinToString(";") { escapeCsv(it) }
         )
 

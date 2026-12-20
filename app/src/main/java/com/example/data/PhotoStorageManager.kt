@@ -153,6 +153,53 @@ class PhotoStorageManager(private val context: Context) {
         }
     }
 
+    fun getExistingPhotoFile(photoPath: String?): File? {
+        if (photoPath.isNullOrBlank()) return null
+        val file = File(photoPath)
+        return if (file.exists() && file.isFile && file.length() > 0L) file else null
+    }
+
+    suspend fun importPhotoFile(sourceFile: File, originalFileName: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!sourceFile.exists() || !sourceFile.isFile || sourceFile.length() == 0L) {
+                return@withContext null
+            }
+            val safeName = sanitizePhotoFileName(originalFileName)
+            val ext = safeName.substringAfterLast('.', "jpg").lowercase()
+            val validExt = if (ext in setOf("jpg", "jpeg", "png", "webp")) ext else "jpg"
+            val destination = File(photosDir, "print_${UUID.randomUUID()}.$validExt")
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(destination).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                }
+            }
+            if (destination.exists() && destination.length() > 0L) {
+                destination.absolutePath
+            } else {
+                destination.delete()
+                null
+            }
+        }.onFailure { err ->
+            Log.e(TAG, "importPhotoFile failed for $originalFileName", err)
+        }.getOrNull()
+    }
+
+    suspend fun clearAllPhotos() = withContext(Dispatchers.IO) {
+        runCatching {
+            photosDir.listFiles()?.forEach { file ->
+                if (file.isFile && isInsidePhotosDir(file)) {
+                    file.delete()
+                }
+            }
+        }
+    }
+
+    private fun sanitizePhotoFileName(raw: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()
+        return base.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "photo.jpg" }
+    }
+
     suspend fun getStorageStats(): StorageStats = withContext(Dispatchers.IO) {
         val files = photosDir.listFiles()?.filter { it.isFile } ?: emptyList()
         StorageStats(

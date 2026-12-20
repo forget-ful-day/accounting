@@ -22,6 +22,12 @@ data class ImportPreview(
     val records: List<PrintRecordEntity>,
     val weighIns: List<SpoolWeighInEntity>,
     val settings: ImportedSettings,
+    val photoFileNames: Map<Int, String> = emptyMap(),
+    val stagedPhotosCount: Int = 0,
+    val isZipArchive: Boolean = false,
+    val stageDirPath: String? = null,
+    val sourceAppVersion: String? = null,
+    val detectedFormatLabel: String = "",
 ) {
     val isEmpty: Boolean
         get() = records.isEmpty() && weighIns.isEmpty() && !settings.hasAnyValue
@@ -56,11 +62,14 @@ object ReportImporter {
         val colMap = buildColumnMap(headerRow)
 
         val records = mutableListOf<PrintRecordEntity>()
+        val photoFileNames = mutableMapOf<Int, String>()
         val weighIns = mutableListOf<SpoolWeighInEntity>()
         var pricePerKg: Double? = null
         var overheadPerUnit: Double? = null
         var spoolTareGrams: Double? = null
         var wasteBinTareGrams: Double? = null
+        var sourceAppVersion: String? = null
+        var sourceFormatVersion: Int? = null
 
         var i = headerIndex + 1
         while (i < allRows.size) {
@@ -89,13 +98,20 @@ object ReportImporter {
                     if (sumNorm == "взвешивания") {
                         break
                     }
-                    val sumVal = sumRow.getOrNull(1)?.let(::parseFlexibleDouble)
-                    if (sumVal != null) {
-                        when {
-                            sumNorm.contains("тариф pla") -> if (sumVal >= 0.0) pricePerKg = sumVal
-                            sumNorm.contains("электричество") && sumNorm.contains("1 шт") -> if (sumVal >= 0.0) overheadPerUnit = sumVal
-                            sumNorm.contains("тара пустой катушки") -> if (sumVal >= 0.0) spoolTareGrams = sumVal
-                            sumNorm.contains("тара банки отходов") -> if (sumVal >= 0.0) wasteBinTareGrams = sumVal
+                    val rawVal = sumRow.getOrNull(1)?.trim().orEmpty()
+                    if (sumNorm.contains("версия приложения") && rawVal.isNotBlank()) {
+                        sourceAppVersion = rawVal
+                    } else if (sumNorm.contains("формат бэкапа")) {
+                        sourceFormatVersion = parseFlexibleDouble(rawVal)?.toInt()
+                    } else {
+                        val sumVal = parseFlexibleDouble(rawVal)
+                        if (sumVal != null) {
+                            when {
+                                sumNorm.contains("тариф pla") -> if (sumVal >= 0.0) pricePerKg = sumVal
+                                sumNorm.contains("электричество") && sumNorm.contains("1 шт") -> if (sumVal >= 0.0) overheadPerUnit = sumVal
+                                sumNorm.contains("тара пустой катушки") -> if (sumVal >= 0.0) spoolTareGrams = sumVal
+                                sumNorm.contains("тара банки отходов") -> if (sumVal >= 0.0) wasteBinTareGrams = sumVal
+                            }
                         }
                     }
                     i++
@@ -126,7 +142,13 @@ object ReportImporter {
                 continue
             }
 
-            parseRecordRow(row, colMap)?.let(records::add)
+            parseRecordRow(row, colMap)?.let { (entity, photoFileName) ->
+                val idx = records.size
+                records.add(entity)
+                if (!photoFileName.isNullOrBlank()) {
+                    photoFileNames[idx] = photoFileName
+                }
+            }
             i++
         }
 
@@ -138,17 +160,29 @@ object ReportImporter {
             wasteBinTareGrams = wasteBinTareGrams,
         )
 
+        val detectedFormatLabel = when {
+            sourceAppVersion != null -> "v$sourceAppVersion"
+            sourceFormatVersion != null -> "формат v$sourceFormatVersion"
+            colMap.containsKey("photo_file") -> "v6.0+"
+            colMap.containsKey("personal") -> "v6.0"
+            colMap.containsKey("customer") -> "v5.0"
+            else -> "v1–v4 (старая)"
+        }
+
         return ImportPreview(
             records = records,
             weighIns = weighIns,
             settings = settings,
+            photoFileNames = photoFileNames,
+            sourceAppVersion = sourceAppVersion,
+            detectedFormatLabel = detectedFormatLabel,
         )
     }
 
     private fun parseRecordRow(
         row: List<String>,
         colMap: Map<String, Int>,
-    ): PrintRecordEntity? {
+    ): Pair<PrintRecordEntity, String?>? {
         fun cell(key: String): String = colMap[key]?.let { row.getOrNull(it)?.trim() }.orEmpty()
 
         val name = cell("name")
@@ -183,8 +217,14 @@ object ReportImporter {
         val rawSalePrice = parseFlexibleDouble(cell("sale_price"))?.takeIf { it >= 0.0 }
         val salePrice = if (isPersonal) null else rawSalePrice
 
+        val photoFileName = cell("photo_file")
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .trim()
+            .takeIf { it.isNotBlank() }
+
         val now = System.currentTimeMillis()
-        return PrintRecordEntity(
+        val entity = PrintRecordEntity(
             id = 0L,
             modelName = name,
             photoPath = null,
@@ -205,6 +245,7 @@ object ReportImporter {
             createdAt = now,
             updatedAt = now,
         )
+        return entity to photoFileName
     }
 
     private fun parseWeighInRow(
@@ -262,6 +303,7 @@ object ReportImporter {
                 h.contains("вес 1 шт") -> map.putIfAbsent("unit_grams", idx)
                 h.contains("продано") -> map.putIfAbsent("sold_qty", idx)
                 h.contains("цена продажи") -> map.putIfAbsent("sale_price", idx)
+                h.contains("файл фото") || h == "фото" -> map.putIfAbsent("photo_file", idx)
             }
         }
         return map

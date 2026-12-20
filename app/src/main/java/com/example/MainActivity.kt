@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.EventNote
@@ -42,6 +44,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -53,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -78,6 +82,7 @@ import com.example.ui.screens.PrintLogScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.SloyTheme
 import com.example.ui.theme.ThemeMode
+import com.example.util.AppVersionInfo
 
 private data class NavItem(
     val destination: AppDestination,
@@ -217,12 +222,29 @@ private fun SloyApp(viewModel: MainViewModel) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                         } else {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.testTag("app_version_badge"),
+                                ) {
+                                    Text(
+                                        text = AppVersionInfo.shortTag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
                         }
                     },
                     navigationIcon = {
@@ -390,8 +412,10 @@ private fun SloyApp(viewModel: MainViewModel) {
                         AppDestination.FINANCE -> FinanceScreen(
                             uiState = uiState,
                             onExportCsvReport = viewModel::exportCsvReport,
+                            onExportZipBackup = viewModel::exportZipBackup,
                             onParseCsvImport = viewModel::parseCsvImport,
                             onApplyCsvImport = viewModel::applyCsvImport,
+                            onCancelCsvImport = viewModel::cancelCsvImport,
                             onEditRecordClick = { record -> editingRecord = record },
                         )
 

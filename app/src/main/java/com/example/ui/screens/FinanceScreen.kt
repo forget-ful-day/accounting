@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.TableChart
@@ -81,8 +82,10 @@ import kotlin.math.max
 fun FinanceScreen(
     uiState: MainUiState,
     onExportCsvReport: (Uri) -> Unit,
+    onExportZipBackup: (Uri) -> Unit,
     onParseCsvImport: (Uri, (ImportPreview?) -> Unit) -> Unit,
     onApplyCsvImport: (ImportPreview, Boolean) -> Unit,
+    onCancelCsvImport: (ImportPreview?) -> Unit,
     onEditRecordClick: (PrintRecordEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -96,6 +99,14 @@ fun FinanceScreen(
     ) { uri ->
         if (uri != null) {
             onExportCsvReport(uri)
+        }
+    }
+
+    val createZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) {
+            onExportZipBackup(uri)
         }
     }
 
@@ -289,6 +300,26 @@ fun FinanceScreen(
                         )
                         Button(
                             onClick = {
+                                val fileName = "sloy_backup_${Formatters.formatFileDate(System.currentTimeMillis())}.zip"
+                                createZipLauncher.launch(fileName)
+                            },
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("export_zip_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderZip,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.finance_export_zip_button))
+                        }
+
+                        OutlinedButton(
+                            onClick = {
                                 val fileName = "sloy_otchet_${Formatters.formatFileDate(System.currentTimeMillis())}.csv"
                                 createDocumentLauncher.launch(fileName)
                             },
@@ -311,6 +342,8 @@ fun FinanceScreen(
                             onClick = {
                                 openDocumentLauncher.launch(
                                     arrayOf(
+                                        "application/zip",
+                                        "application/x-zip-compressed",
                                         "text/csv",
                                         "text/comma-separated-values",
                                         "application/csv",
@@ -498,14 +531,40 @@ fun FinanceScreen(
 
     pendingImport?.let { preview ->
         AlertDialog(
-            onDismissRequest = { pendingImport = null },
+            onDismissRequest = {
+                onCancelCsvImport(preview)
+                pendingImport = null
+            },
             title = { Text(stringResource(R.string.dialog_import_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (preview.detectedFormatLabel.isNotBlank()) {
+                        Text(
+                            text = stringResource(
+                                R.string.dialog_import_version,
+                                preview.detectedFormatLabel,
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("import_version_label"),
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.dialog_import_records, preview.records.size),
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    if (preview.stagedPhotosCount > 0) {
+                        Text(
+                            text = stringResource(R.string.dialog_import_photos, preview.stagedPhotosCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.dialog_import_no_photos_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
                     if (preview.weighIns.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.dialog_import_weigh_ins, preview.weighIns.size),
@@ -552,7 +611,10 @@ fun FinanceScreen(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { pendingImport = null },
+                    onClick = {
+                        onCancelCsvImport(preview)
+                        pendingImport = null
+                    },
                     modifier = Modifier.testTag("import_cancel_button"),
                 ) {
                     Text(stringResource(R.string.action_cancel))

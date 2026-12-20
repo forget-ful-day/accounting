@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.MainUiState
 import com.example.ui.theme.ThemeMode
+import com.example.util.AppVersionInfo
 import com.example.util.Formatters
 
 @Composable
@@ -688,9 +689,25 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = stringResource(R.string.settings_app_version),
+                            text = stringResource(
+                                R.string.settings_app_version,
+                                AppVersionInfo.VERSION_NAME,
+                                AppVersionInfo.VERSION_CODE,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("settings_app_version_text"),
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.settings_backup_format,
+                                AppVersionInfo.BACKUP_FORMAT_VERSION,
+                                AppVersionInfo.SUPPORTED_FORMATS_LABEL,
+                                AppVersionInfo.DATABASE_VERSION,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("settings_backup_format_text"),
                         )
                     }
                 }

@@ -16,10 +16,10 @@ import com.example.data.SettingsDataStore
 import com.example.data.SpoolWeighInEntity
 import com.example.data.StorageStats
 import com.example.ui.theme.ThemeMode
+import com.example.util.BackupArchiveManager
 import com.example.util.Formatters
 import com.example.util.ImportPreview
 import com.example.util.ReportExporter
-import com.example.util.ReportImporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -553,28 +553,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportZipBackup(uri: Uri) {
+        viewModelScope.launch {
+            val snapshot = uiState.value
+            val success = withContext(Dispatchers.IO) {
+                runCatching {
+                    val csvContent = ReportExporter.buildCsvReport(
+                        records = snapshot.records,
+                        weighIns = snapshot.weighIns,
+                        settings = snapshot.settings,
+                        stats = snapshot.stats,
+                    )
+                    getApplication<Application>().contentResolver
+                        .openOutputStream(uri)
+                        ?.use { output ->
+                            BackupArchiveManager.writeBackupZip(
+                                outputStream = output,
+                                csvContent = csvContent,
+                                records = snapshot.records,
+                                photoStorageManager = photoStorageManager,
+                            )
+                        } ?: throw IllegalStateException("Cannot open output stream")
+                    true
+                }.getOrDefault(false)
+            }
+            if (success) {
+                _messages.tryEmit(UiMessage.Text(R.string.msg_export_zip_success))
+            } else {
+                _messages.tryEmit(UiMessage.Text(R.string.error_export_failed))
+            }
+        }
+    }
+
     fun parseCsvImport(uri: Uri, onResult: (ImportPreview?) -> Unit) {
         val currentSettings = uiState.value.settings
         viewModelScope.launch {
-            val preview = withContext(Dispatchers.IO) {
-                runCatching {
-                    val content = getApplication<Application>().contentResolver
-                        .openInputStream(uri)
-                        ?.use { input -> input.readBytes().toString(Charsets.UTF_8) }
-                        ?: return@runCatching null
-                    ReportImporter.parseCsv(
-                        rawContent = content,
-                        defaultSpoolTare = currentSettings.spoolTareGrams,
-                        defaultWasteBinTare = currentSettings.wasteBinTareGrams,
-                    )
-                }.getOrNull()
-            }
+            val preview = BackupArchiveManager.parseUriForImport(
+                context = getApplication<Application>(),
+                uri = uri,
+                defaultSpoolTare = currentSettings.spoolTareGrams,
+                defaultWasteBinTare = currentSettings.wasteBinTareGrams,
+            )
             when {
                 preview == null -> {
                     _messages.tryEmit(UiMessage.Text(R.string.error_import_failed))
                     onResult(null)
                 }
                 preview.isEmpty -> {
+                    BackupArchiveManager.cleanupStage(preview.stageDirPath)
                     _messages.tryEmit(UiMessage.Text(R.string.error_import_empty))
                     onResult(null)
                 }
@@ -583,30 +609,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun cancelCsvImport(preview: ImportPreview?) {
+        if (preview == null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            BackupArchiveManager.cleanupStage(preview.stageDirPath)
+        }
+    }
+
     fun applyCsvImport(preview: ImportPreview, replaceExisting: Boolean) {
         viewModelScope.launch {
-            val snapshot = uiState.value
-            if (replaceExisting) {
-                repository.replaceAllData(
-                    records = preview.records,
-                    weighIns = preview.weighIns,
-                )
-            } else {
-                val existingRecordKeys = snapshot.records.mapTo(mutableSetOf()) { it.dedupKey() }
-                val newRecords = preview.records.filter { existingRecordKeys.add(it.dedupKey()) }
-                val existingWeighKeys = snapshot.weighIns.mapTo(mutableSetOf()) { it.dedupKey() }
-                val newWeighIns = preview.weighIns.filter { existingWeighKeys.add(it.dedupKey()) }
-                repository.insertRecords(newRecords)
-                repository.insertWeighIns(newWeighIns)
+            try {
+                val snapshot = uiState.value
+                val indexedToInsert = if (replaceExisting) {
+                    preview.records.mapIndexed { idx, record -> idx to record }
+                } else {
+                    val existingRecordKeys = snapshot.records.mapTo(mutableSetOf()) { it.dedupKey() }
+                    preview.records
+                        .mapIndexed { idx, record -> idx to record }
+                        .filter { (_, record) -> existingRecordKeys.add(record.dedupKey()) }
+                }
+
+                val neededPhotoNames = indexedToInsert
+                    .mapNotNull { (idx, _) -> preview.photoFileNames[idx] }
+                    .toSet()
+
+                val restoredPhotosMap = if (preview.isZipArchive) {
+                    BackupArchiveManager.commitStagedPhotos(
+                        preview = preview,
+                        photoStorageManager = photoStorageManager,
+                        replaceExisting = replaceExisting,
+                        neededFileNames = if (replaceExisting) null else neededPhotoNames,
+                    )
+                } else {
+                    emptyMap()
+                }
+
+                val recordsWithPhotos = indexedToInsert.map { (idx, record) ->
+                    val fileName = preview.photoFileNames[idx]
+                    val restoredPath = fileName?.let { restoredPhotosMap[it] }
+                    if (restoredPath != null) record.copy(photoPath = restoredPath) else record
+                }
+
+                if (replaceExisting) {
+                    repository.replaceAllData(
+                        records = recordsWithPhotos,
+                        weighIns = preview.weighIns,
+                    )
+                } else {
+                    val existingWeighKeys = snapshot.weighIns.mapTo(mutableSetOf()) { it.dedupKey() }
+                    val newWeighIns = preview.weighIns.filter { existingWeighKeys.add(it.dedupKey()) }
+                    repository.insertRecords(recordsWithPhotos)
+                    repository.insertWeighIns(newWeighIns)
+                }
+
+                preview.settings.pricePerKg?.let { repository.updatePricePerKg(it) }
+                preview.settings.overheadPerUnit?.let { repository.updateOverheadPerUnit(it) }
+                preview.settings.spoolTareGrams?.let { repository.updateSpoolTareGrams(it) }
+                preview.settings.wasteBinTareGrams?.let { repository.updateWasteBinTareGrams(it) }
+
+                refreshStorageStats()
+                _messages.tryEmit(UiMessage.Text(R.string.msg_import_success))
+            } finally {
+                withContext(Dispatchers.IO) {
+                    BackupArchiveManager.cleanupStage(preview.stageDirPath)
+                }
             }
-
-            preview.settings.pricePerKg?.let { repository.updatePricePerKg(it) }
-            preview.settings.overheadPerUnit?.let { repository.updateOverheadPerUnit(it) }
-            preview.settings.spoolTareGrams?.let { repository.updateSpoolTareGrams(it) }
-            preview.settings.wasteBinTareGrams?.let { repository.updateWasteBinTareGrams(it) }
-
-            refreshStorageStats()
-            _messages.tryEmit(UiMessage.Text(R.string.msg_import_success))
         }
     }
 

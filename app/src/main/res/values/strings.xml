@@ -97,6 +97,7 @@
     <string name="msg_record_deleted">Запись удалена</string>
     <string name="msg_settings_saved">Настройки сохранены</string>
     <string name="msg_export_success">Таблица сохранена</string>
+    <string name="msg_export_zip_success">Бэкап с фото сохранён</string>
     <string name="msg_import_success">Данные из таблицы импортированы</string>
     <string name="msg_weigh_in_saved">Взвешивание сохранено</string>
     <string name="msg_weigh_in_deleted">Замер удалён</string>
@@ -218,15 +219,19 @@
     <string name="finance_sold_cost">Себестоимость проданного</string>
     <string name="finance_sold_profit">Чистая прибыль с продаж</string>
     <string name="finance_stock_value">Остаток в наличии (по себестоим.)</string>
-    <string name="finance_export_title">Экспорт и импорт таблицы</string>
-    <string name="finance_export_subtitle">Сохраняйте или восстанавливайте записи, замеры пластика, отходов и настройки из CSV (поддерживаются и старые версии таблицы).</string>
-    <string name="finance_export_button">Скачать таблицу (CSV)</string>
-    <string name="finance_import_button">Импорт таблицы (CSV)</string>
-    <string name="dialog_import_title">Импорт данных из таблицы</string>
+    <string name="finance_export_title">Экспорт и импорт</string>
+    <string name="finance_export_subtitle">Сохраняйте полный архив ZIP вместе с фотографиями или обычную таблицу CSV (поддерживаются все старые версии).</string>
+    <string name="finance_export_zip_button">Бэкап с фото (ZIP)</string>
+    <string name="finance_export_button">Только таблица (CSV)</string>
+    <string name="finance_import_button">Импорт (ZIP или CSV)</string>
+    <string name="dialog_import_title">Импорт данных</string>
+    <string name="dialog_import_version">Версия файла: %1$s</string>
     <string name="dialog_import_records">Найдено записей: %1$d</string>
+    <string name="dialog_import_photos">Найдено фото: %1$d</string>
+    <string name="dialog_import_no_photos_note">В этом файле нет фотографий — перенесутся только данные.</string>
     <string name="dialog_import_weigh_ins">Замеров пластика: %1$d</string>
     <string name="dialog_import_settings">Тарифы и вес тары будут обновлены из сводки.</string>
-    <string name="dialog_import_hint">«Добавить» сохранит текущие записи и пропустит дубликаты. «Заменить» полностью перезапишет список.</string>
+    <string name="dialog_import_hint">«Добавить» сохранит текущие записи и пропустит дубликаты. «Заменить» полностью перезапишет список (и фото при импорте ZIP).</string>
     <string name="action_import_append">Добавить</string>
     <string name="action_import_replace">Заменить</string>
     <string name="finance_operations_title">Доходы и расходы по моделям</string>
@@ -259,7 +264,8 @@
     <string name="settings_offline_desc">База данных и фотографии моделей сохраняются только в приватной памяти приложения.</string>
     <string name="settings_storage_records">Карточек в базе: %1$d (всего %2$d шт.)</string>
     <string name="settings_storage_photos">Локальные фото: %1$d (%2$s)</string>
-    <string name="settings_app_version">Версия приложения: 6.0</string>
+    <string name="settings_app_version">Версия приложения: %1$s (сборка %2$d)</string>
+    <string name="settings_backup_format">Формат бэкапа: v%1$d (совместим с %2$s) • БД v%3$d</string>
 
     <!-- Single currency: RUB -->
     <string name="currency_rub">Российский рубль</string>
