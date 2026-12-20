@@ -1,0 +1,6 @@
+{
+  "name": "Слой",
+  "description": "Офлайн-журнал 3D-печати: учёт моделей, расхода пластика, себестоимости и продаж.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
