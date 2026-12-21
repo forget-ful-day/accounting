@@ -68,6 +68,10 @@
     <string name="hint_note">Подробности печати или пожелания</string>
     <string name="label_tags">Теги (через запятую)</string>
     <string name="hint_tags">Например: декор, подарок, полка</string>
+    <string name="tags_existing_label">Существующие теги</string>
+    <string name="tags_new_hint">Будет создан новый тег: #%1$s</string>
+    <string name="cd_clear_tags">Очистить теги</string>
+    <string name="cd_select_tag">Выбрать тег #%1$s</string>
     <string name="label_photo">Фото модели</string>
     <string name="action_take_photo">Камера</string>
     <string name="action_pick_gallery">Галерея</string>

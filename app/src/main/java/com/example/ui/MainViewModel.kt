@@ -21,6 +21,7 @@ import com.example.data.SpoolWeighInEntity
 import com.example.data.StorageStats
 import com.example.data.WasteStatus
 import com.example.data.WeightUnit
+import com.example.ui.components.normalizeTagsText
 import com.example.ui.theme.ThemeMode
 import com.example.util.BackupArchiveManager
 import com.example.util.Formatters
@@ -236,6 +237,12 @@ data class MainUiState(
     val availableTags: List<String>
         get() = records
             .filter { !it.isActiveOrder }
+            .flatMap { it.parsedTags }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+
+    val allExistingTags: List<String>
+        get() = records
             .flatMap { it.parsedTags }
             .distinctBy { it.lowercase() }
             .sortedBy { it.lowercase() }
@@ -569,7 +576,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         filamentColorHex = null,
                         printDateMillis = Formatters.todayLocalStartMillis(),
                         note = form.note.trim(),
-                        tags = form.tagsText.trim(),
+                        tags = normalizeTagsText(form.tagsText),
                         quantity = qty,
                         soldQuantity = 0,
                         readyQuantity = if (form.orderStatus == OrderStatus.READY || form.orderStatus == OrderStatus.COMPLETED) qty else 0,
@@ -607,7 +614,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     filamentColorHex = null,
                     printDateMillis = form.printDateMillis,
                     note = form.note.trim(),
-                    tags = form.tagsText.trim(),
+                    tags = normalizeTagsText(form.tagsText),
                     quantity = qty,
                     soldQuantity = 0,
                     isSold = false,
@@ -669,7 +676,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     filamentType = Formatters.DEFAULT_MATERIAL,
                     filamentColorHex = null,
                     note = form.note.trim(),
-                    tags = form.tagsText.trim(),
+                    tags = normalizeTagsText(form.tagsText),
                     quantity = qty,
                     soldQuantity = clampedSold,
                     readyQuantity = original.readyQuantity.coerceIn(0, qty),
@@ -707,7 +714,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 filamentColorHex = null,
                 printDateMillis = form.printDateMillis,
                 note = form.note.trim(),
-                tags = form.tagsText.trim(),
+                tags = normalizeTagsText(form.tagsText),
                 quantity = qty,
                 soldQuantity = clampedSold,
                 isSold = !isExcluded && clampedSold >= qty,

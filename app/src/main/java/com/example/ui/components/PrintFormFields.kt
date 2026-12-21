@@ -117,6 +117,7 @@ fun PrintFormFields(
     saveButtonText: String,
     modifier: Modifier = Modifier,
     customers: List<CustomerEntity> = emptyList(),
+    existingTags: List<String> = emptyList(),
     testTagPrefix: String = "add",
     secondaryAction: (@Composable () -> Unit)? = null,
 ) {
@@ -717,24 +718,12 @@ fun PrintFormFields(
                     .testTag("${testTagPrefix}_note_input"),
             )
 
-            // Tags
-            OutlinedTextField(
-                value = form.tagsText,
-                onValueChange = { onFormChange(form.copy(tagsText = it)) },
-                label = { Text(stringResource(R.string.label_tags)) },
-                placeholder = { Text(stringResource(R.string.hint_tags)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalOffer,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("${testTagPrefix}_tags_input"),
+            // Tags with prefix-search suggestions from existing tags
+            TagAutocompleteField(
+                tagsText = form.tagsText,
+                existingTags = existingTags,
+                onTagsTextChange = { onFormChange(form.copy(tagsText = it)) },
+                testTagPrefix = testTagPrefix,
             )
 
             // Cost summary: Cost = Plastic PLA + Electricity + Other expenses

@@ -135,6 +135,7 @@ fun PrintLogScreen(
                     form = form,
                     settings = uiState.settings,
                     customers = uiState.customers,
+                    existingTags = uiState.allExistingTags,
                     onFormChange = { form = it },
                     onTakePhotoClick = { photoActions.launchCamera() },
                     onPickGalleryClick = { photoActions.launchGallery() },

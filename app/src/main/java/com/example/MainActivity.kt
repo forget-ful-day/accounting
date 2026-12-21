@@ -519,6 +519,7 @@ private fun SloyApp(viewModel: MainViewModel) {
             record = record,
             settings = uiState.settings,
             customers = uiState.customers,
+            existingTags = uiState.allExistingTags,
             createDirectPhotoFile = viewModel::createDirectPhotoFile,
             onLoadBitmapForCrop = viewModel::loadBitmapForCropping,
             onSaveCroppedBitmap = viewModel::saveCroppedBitmap,
