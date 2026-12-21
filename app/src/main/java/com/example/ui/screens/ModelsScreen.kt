@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -97,6 +98,7 @@ import com.example.ui.PrintStats
 import com.example.ui.TimePeriod
 import com.example.ui.WarehouseItem
 import com.example.ui.components.PhotoThumbnail
+import com.example.ui.components.SellModelDialog
 import com.example.ui.theme.MetricLargeStyle
 import com.example.ui.theme.MetricNumberStyle
 import com.example.ui.theme.SloyThemeExtras
@@ -109,8 +111,7 @@ fun ModelsScreen(
     onSortChange: (ModelSort) -> Unit,
     onTagClick: (String?) -> Unit,
     onTimePeriodChange: (TimePeriod) -> Unit,
-    onUpdateSoldQuantity: (PrintRecordEntity, Int) -> Unit,
-    onUpdateSalePrice: (PrintRecordEntity, Double?) -> Unit,
+    onRecordSale: (PrintRecordEntity, Int, Double?) -> Unit,
     onEditRecordClick: (PrintRecordEntity) -> Unit,
     onAddPrintClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -119,6 +120,7 @@ fun ModelsScreen(
     val settings = uiState.settings
     val warehouse = uiState.warehouseItems
     val availableTags = uiState.availableTags
+    var sellingRecord by remember { mutableStateOf<PrintRecordEntity?>(null) }
 
     Box(modifier = modifier.fillMaxSize()) {
         Box(
@@ -340,8 +342,8 @@ fun ModelsScreen(
                             record = record,
                             settings = settings,
                             onTagClick = onTagClick,
-                            onUpdateSoldQuantity = { qty -> onUpdateSoldQuantity(record, qty) },
-                            onUpdateSalePrice = { price -> onUpdateSalePrice(record, price) },
+                            onOpenSellDialog = { sellingRecord = record },
+                            onReturnToStock = { onRecordSale(record, 0, null) },
                             onEditClick = { onEditRecordClick(record) },
                         )
                     }
@@ -363,6 +365,20 @@ fun ModelsScreen(
                 contentDescription = stringResource(R.string.action_add_fab),
             )
         }
+    }
+
+    sellingRecord?.let { record ->
+        SellModelDialog(
+            record = record,
+            settings = settings,
+            onConfirmSale = { soldQty, salePricePerUnit ->
+                onRecordSale(record, soldQty, salePricePerUnit)
+            },
+            onReturnToStock = {
+                onRecordSale(record, 0, null)
+            },
+            onDismiss = { sellingRecord = null },
+        )
     }
 }
 
@@ -648,11 +664,10 @@ private fun ModelSaleCard(
     record: PrintRecordEntity,
     settings: AppSettings,
     onTagClick: (String) -> Unit,
-    onUpdateSoldQuantity: (Int) -> Unit,
-    onUpdateSalePrice: (Double?) -> Unit,
+    onOpenSellDialog: () -> Unit,
+    onReturnToStock: () -> Unit,
     onEditClick: () -> Unit,
 ) {
-    val focusManager = LocalFocusManager.current
     val workshopColors = SloyThemeExtras.colors
     val currency = settings.currency
     val unit = settings.weightUnit
@@ -664,23 +679,9 @@ private fun ModelSaleCard(
     }
     val totalQty = record.safeQuantity
     val soldQty = record.safeSoldQuantity
-
-    var salePriceText by remember(record.id) {
-        mutableStateOf(record.salePrice?.let(Formatters::formatInputNumber) ?: "")
-    }
-    var priceError by remember(record.id) { mutableStateOf(false) }
-
-    LaunchedEffect(record.salePrice) {
-        val currentParsed = Formatters.parseDecimalInput(salePriceText)
-        if (record.salePrice != null && currentParsed != record.salePrice) {
-            salePriceText = Formatters.formatInputNumber(record.salePrice)
-            priceError = false
-        }
-    }
-
-    val liveSalePrice = Formatters.parseDecimalInput(salePriceText) ?: record.salePrice ?: 0.0
-    val revenueForCard = soldQty * liveSalePrice
-    val profitForCard = soldQty * (liveSalePrice - unitCost)
+    val salePricePerUnit = record.salePrice ?: 0.0
+    val revenueForCard = soldQty * salePricePerUnit
+    val profitForCard = soldQty * (salePricePerUnit - unitCost)
     val isProfitPositive = profitForCard >= -0.004
 
     Card(
@@ -983,191 +984,31 @@ private fun ModelSaleCard(
                         )
                     }
                 }
-                totalQty == 1 -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                soldQty == 0 -> {
+                    androidx.compose.material3.Button(
+                        onClick = onOpenSellDialog,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("sell_button_${record.id}"),
                     ) {
-                        Text(
-                            text = stringResource(R.string.label_sold),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (soldQty > 0) {
-                                workshopColors.profitText
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                        Icon(
+                            imageVector = Icons.Rounded.ShoppingBag,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
                         )
-                        Switch(
-                            checked = soldQty > 0,
-                            onCheckedChange = { checked ->
-                                onUpdateSoldQuantity(if (checked) 1 else 0)
-                            },
-                            modifier = Modifier.testTag("sold_switch_${record.id}"),
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (totalQty > 1) {
+                                "${stringResource(R.string.action_mark_sold)} (${totalQty} шт.)"
+                            } else {
+                                stringResource(R.string.action_mark_sold)
+                            }
                         )
                     }
                 }
                 else -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.label_sold_progress, soldQty, totalQty),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (soldQty > 0) {
-                                        workshopColors.profitText
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                )
-                                Text(
-                                    text = stringResource(R.string.label_in_stock, record.remainingQuantity),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                IconButton(
-                                    onClick = { onUpdateSoldQuantity(soldQty - 1) },
-                                    enabled = soldQty > 0,
-                                    modifier = Modifier.testTag("sold_minus_${record.id}"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Remove,
-                                        contentDescription = stringResource(R.string.cd_decrease_qty),
-                                    )
-                                }
-                                Surface(
-                                    color = if (soldQty > 0) {
-                                        workshopColors.profitContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                ) {
-                                    Text(
-                                        text = "$soldQty/$totalQty",
-                                        style = MetricNumberStyle.copy(fontSize = 14.sp),
-                                        color = if (soldQty > 0) {
-                                            workshopColors.profitText
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onUpdateSoldQuantity(soldQty + 1) },
-                                    enabled = soldQty < totalQty,
-                                    modifier = Modifier.testTag("sold_plus_${record.id}"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = stringResource(R.string.cd_increase_qty),
-                                    )
-                                }
-                            }
-                        }
-
-                        if (soldQty < totalQty) {
-                            TextButton(
-                                onClick = { onUpdateSoldQuantity(totalQty) },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("sell_all_${record.id}"),
-                            ) {
-                                Text(stringResource(R.string.action_sell_all))
-                            }
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = !record.isFailed && !record.isPersonal && soldQty > 0,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val commitPrice = {
-                        val parsed = Formatters.parseDecimalInput(salePriceText)
-                        if (parsed == null || parsed < 0.0) {
-                            priceError = true
-                        } else {
-                            priceError = false
-                            val finalPrice = if (settings.roundPriceTo5) settings.applyPriceRounding(parsed) else parsed
-                            salePriceText = Formatters.formatInputNumber(finalPrice)
-                            onUpdateSalePrice(finalPrice)
-                            focusManager.clearFocus()
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        OutlinedTextField(
-                            value = salePriceText,
-                            onValueChange = { raw ->
-                                val filtered = raw.filter { it.isDigit() || it == '.' || it == ',' }
-                                salePriceText = filtered
-                                priceError = false
-                                val parsed = Formatters.parseDecimalInput(filtered)
-                                if (parsed != null && parsed >= 0.0) {
-                                    onUpdateSalePrice(parsed)
-                                }
-                            },
-                            label = { Text(stringResource(R.string.label_sale_price)) },
-                            placeholder = { Text(stringResource(R.string.hint_sale_price)) },
-                            suffix = { Text(currency.symbol) },
-                            singleLine = true,
-                            isError = priceError,
-                            supportingText = if (priceError) {
-                                { Text(stringResource(R.string.error_sale_price_invalid)) }
-                            } else if (settings.roundPriceTo5) {
-                                { Text(stringResource(R.string.calc_order_rounded_hint)) }
-                            } else null,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Decimal,
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { commitPrice() },
-                            ),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("sale_price_input_${record.id}"),
-                        )
-
-                        FilledTonalButton(
-                            onClick = commitPrice,
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier
-                                .padding(top = 8.dp)
-                                .heightIn(min = 56.dp)
-                                .testTag("apply_sale_price_${record.id}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = stringResource(R.string.action_apply_price),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-
                     val containerColor = if (isProfitPositive) {
                         workshopColors.profitContainer
                     } else {
@@ -1178,61 +1019,103 @@ private fun ModelSaleCard(
                     } else {
                         MaterialTheme.colorScheme.onErrorContainer
                     }
-                    Surface(
-                        color = containerColor,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            color = containerColor,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = if (isProfitPositive) {
-                                            Icons.Rounded.TrendingUp
-                                        } else {
-                                            Icons.Rounded.TrendingDown
-                                        },
-                                        contentDescription = null,
-                                        tint = contentColor,
-                                        modifier = Modifier.size(18.dp),
-                                    )
                                     Text(
-                                        text = if (isProfitPositive) {
-                                            stringResource(R.string.label_profit)
-                                        } else {
-                                            stringResource(R.string.label_loss)
-                                        },
+                                        text = stringResource(
+                                            R.string.sell_card_summary,
+                                            soldQty,
+                                            Formatters.formatMoney(revenueForCard, currency),
+                                        ),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = contentColor,
                                     )
+                                    if (soldQty < totalQty) {
+                                        Text(
+                                            text = stringResource(R.string.label_in_stock, record.remainingQuantity),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = contentColor.copy(alpha = 0.85f),
+                                        )
+                                    }
                                 }
                                 Text(
-                                    text = Formatters.formatMoney(profitForCard, currency, showPlus = true),
-                                    style = MetricNumberStyle.copy(fontWeight = FontWeight.Bold),
+                                    text = if (isProfitPositive) {
+                                        stringResource(
+                                            R.string.sell_card_profit_positive,
+                                            Formatters.formatMoney(profitForCard, currency),
+                                        )
+                                    } else {
+                                        stringResource(
+                                            R.string.sell_card_profit_negative,
+                                            Formatters.formatMoney(profitForCard, currency),
+                                        )
+                                    },
+                                    style = MetricNumberStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
                                     color = contentColor,
                                     modifier = Modifier.testTag("profit_value_${record.id}"),
                                 )
                             }
-                            if (soldQty > 1) {
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = onOpenSellDialog,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("edit_sale_button_${record.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = if (soldQty < totalQty) {
+                                        Icons.Rounded.ShoppingBag
+                                    } else {
+                                        Icons.Rounded.Edit
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = stringResource(
-                                        R.string.label_revenue_for_card,
-                                        Formatters.formatMoney(revenueForCard, currency),
+                                        if (soldQty < totalQty) {
+                                            R.string.action_sell_more
+                                        } else {
+                                            R.string.action_edit_sale
+                                        }
                                     ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = contentColor.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(
+                                onClick = onReturnToStock,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("return_to_stock_button_${record.id}"),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_return_to_stock),
+                                    color = MaterialTheme.colorScheme.error,
                                 )
                             }
                         }

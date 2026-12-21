@@ -3,7 +3,7 @@ package com.example.data
 import androidx.annotation.StringRes
 import com.example.R
 import com.example.ui.theme.ThemeMode
-import kotlin.math.roundToLong
+import kotlin.math.ceil
 
 enum class CurrencyOption(
     val code: String,
@@ -102,7 +102,7 @@ data class AppSettings(
 
     fun applyPriceRounding(price: Double): Double {
         if (!roundPriceTo5 || price <= 0.0) return price
-        return ((price / 5.0).roundToLong() * 5.0)
+        return ceil((price - 1e-9) / 5.0) * 5.0
     }
 
     companion object {

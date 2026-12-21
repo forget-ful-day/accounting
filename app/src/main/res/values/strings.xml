@@ -215,7 +215,7 @@
     <string name="calc_order_cost_total">Себестоимость (пластик + электр. + прочее)</string>
     <string name="calc_order_net_profit">Чистая прибыль</string>
     <string name="calc_order_total_price">Итого за заказ</string>
-    <string name="calc_order_rounded_hint">Округлено до 0 или 5 на конце</string>
+    <string name="calc_order_rounded_hint">Округлено вверх до 0 или 5 на конце</string>
     <string name="calc_order_unit_price">За 1 шт.: %1$s</string>
     <string name="calc_order_prepayment">Предоплата (уже получено)</string>
     <string name="calc_order_due_from_customer">Доплатить заказчику</string>
@@ -233,6 +233,23 @@
     <string name="label_rate_hint">PLA: %1$s/кг • электр.: %2$s/шт.</string>
     <string name="action_apply_price">ОК</string>
     <string name="action_round_price">Округлить до 0/5</string>
+    <string name="action_mark_sold">Продано</string>
+    <string name="action_sell_more">Продать ещё</string>
+    <string name="action_edit_sale">Изменить</string>
+    <string name="action_return_to_stock">В наличие</string>
+    <string name="sell_dialog_title">Продажа модели</string>
+    <string name="sell_dialog_qty_label">Количество проданных (шт.)</string>
+    <string name="sell_dialog_cost_total">Себестоимость за %1$d шт.: %2$s</string>
+    <string name="sell_dialog_sold_for_label">За сколько продал</string>
+    <string name="sell_dialog_sold_for_batch_label">За сколько продал (%1$d шт.)</string>
+    <string name="sell_dialog_net_profit_label">Сколько чисто заработал</string>
+    <string name="sell_dialog_unit_price_hint">По %1$s за 1 шт.</string>
+    <string name="sell_dialog_round_up_chip">Округлить вверх → %1$s</string>
+    <string name="sell_dialog_error_price">Введите сумму продажи не менее 0</string>
+    <string name="sell_dialog_save">Сохранить продажу</string>
+    <string name="sell_card_summary">Продано %1$d шт. • %2$s</string>
+    <string name="sell_card_profit_positive">Чисто: +%1$s</string>
+    <string name="sell_card_profit_negative">Убыток: %1$s</string>
 
     <!-- Customers Directory -->
     <string name="screen_customers_title">Заказчики</string>
@@ -357,8 +374,8 @@
     <string name="settings_electricity_per_unit">Электричество за 1 шт.</string>
     <string name="settings_other_expense_per_unit">Прочие расходы на печать (клей/спирт)</string>
     <string name="settings_price_example">1 г = %1$s • модель 100 г = %2$s (пластик + электр. + прочее)</string>
-    <string name="settings_round_price_title">Округление цены продажи до 0 или 5</string>
-    <string name="settings_round_price_desc">Автоматически округлять расчётную цену заказа и продажи</string>
+    <string name="settings_round_price_title">Округление цены вверх до 0 или 5</string>
+    <string name="settings_round_price_desc">Округлять расчётную цену заказа и продажи в большую сторону</string>
     <string name="settings_reminders_title">Уведомления за 1 день до сдачи</string>
     <string name="settings_reminders_desc">Локальное напоминание оффлайн, без интернета</string>
     <string name="settings_units_section">Валюта и единицы веса</string>
@@ -395,8 +412,15 @@
 
     <!-- Home-screen widget -->
     <string name="widget_title">Слой — 3D-печать</string>
-    <string name="widget_plastic_label">Остаток пластика</string>
+    <string name="widget_balance_label">Баланс</string>
+    <string name="widget_plastic_label">Пластик (4 кат.)</string>
+    <string name="widget_plastic_due">Пора взвесить!</string>
+    <string name="widget_stock_label">Склад и доход</string>
+    <string name="widget_stock_value">В наличии: %1$d шт.</string>
+    <string name="widget_income_value">Доход: %1$s</string>
     <string name="widget_order_label">Ближайший заказ</string>
+    <string name="widget_orders_summary">%1$d зак. (%2$d шт.)</string>
+    <string name="widget_orders_summary_debt">%1$d зак. • долг %2$s</string>
     <string name="widget_no_weigh_in">Нет замеров</string>
     <string name="widget_no_active_orders">Активных заказов нет</string>
     <string name="widget_open_app_hint">Нажмите, чтобы открыть Слой</string>

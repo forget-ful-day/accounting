@@ -409,8 +409,7 @@ private fun SloyApp(viewModel: MainViewModel) {
                             onSortChange = viewModel::setModelSort,
                             onTagClick = viewModel::setSelectedTag,
                             onTimePeriodChange = viewModel::setTimePeriod,
-                            onUpdateSoldQuantity = viewModel::updateSoldQuantity,
-                            onUpdateSalePrice = viewModel::updateSalePrice,
+                            onRecordSale = viewModel::recordModelSale,
                             onEditRecordClick = { record -> editingRecord = record },
                             onAddPrintClick = {
                                 openLogInOrderMode = false

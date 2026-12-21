@@ -404,6 +404,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 SloyAppWidgetProvider.requestUpdate(getApplication())
             }
         }
+        viewModelScope.launch {
+            repository.allRecyclingEntries.collect {
+                SloyAppWidgetProvider.requestUpdate(getApplication())
+            }
+        }
     }
 
     private fun computeStats(
@@ -765,6 +770,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 soldQuantity = record.safeSoldQuantity,
                 salePricePerUnit = pricePerUnit,
             )
+            SloyAppWidgetProvider.requestUpdate(getApplication())
+        }
+    }
+
+    fun recordModelSale(
+        record: PrintRecordEntity,
+        soldQuantity: Int,
+        salePricePerUnit: Double?,
+    ) {
+        viewModelScope.launch {
+            val clamped = soldQuantity.coerceIn(0, record.safeQuantity)
+            repository.updateBatchSale(
+                record = record,
+                soldQuantity = clamped,
+                salePricePerUnit = if (clamped > 0) salePricePerUnit else null,
+            )
+            SloyAppWidgetProvider.requestUpdate(getApplication())
         }
     }
 

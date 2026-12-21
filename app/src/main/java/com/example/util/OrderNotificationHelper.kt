@@ -21,7 +21,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 object OrderNotificationHelper {
@@ -31,6 +34,33 @@ object OrderNotificationHelper {
     const val EXTRA_ORDER_CUSTOMER = "extra_order_customer"
     private const val NOTIFICATION_BASE_ID = 4200
     private const val ALARM_BASE_REQUEST = 9100
+    private const val PREFS_NAME = "sloy_order_notifications"
+    private const val KEY_SENT_TODAY = "sent_keys_today"
+    private val notifyLock = Any()
+
+    private fun todayKey(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    private fun hasSentToday(context: Context, orderId: Long): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val expected = "${orderId}_${todayKey()}"
+        return prefs.getStringSet(KEY_SENT_TODAY, emptySet()).orEmpty().contains(expected)
+    }
+
+    private fun tryClaimNotificationForToday(context: Context, orderId: Long): Boolean = synchronized(notifyLock) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val today = todayKey()
+        val key = "${orderId}_$today"
+        val current = prefs.getStringSet(KEY_SENT_TODAY, emptySet()).orEmpty()
+            .filter { it.endsWith("_$today") }
+            .toMutableSet()
+        if (current.contains(key)) {
+            return false
+        }
+        current.add(key)
+        prefs.edit().putStringSet(KEY_SENT_TODAY, current).apply()
+        return true
+    }
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -117,8 +147,8 @@ object OrderNotificationHelper {
                     }
                 }
                 daysDiff == 1 -> {
-                    // Already on the day before due date — show notification once gently if allowed
-                    if (hasNotificationPermission(context)) {
+                    // Already on the day before due date — show notification strictly once per day
+                    if (hasNotificationPermission(context) && !hasSentToday(context, order.id)) {
                         showDueTomorrowNotification(
                             context = context,
                             orderId = order.id,
@@ -141,6 +171,7 @@ object OrderNotificationHelper {
         customerName: String,
     ) {
         if (!hasNotificationPermission(context)) return
+        if (!tryClaimNotificationForToday(context, orderId)) return
         ensureChannel(context)
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
