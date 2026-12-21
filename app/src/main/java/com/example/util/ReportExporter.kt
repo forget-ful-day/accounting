@@ -1,8 +1,10 @@
 package com.example.util
 
 import com.example.data.AppSettings
+import com.example.data.CustomerEntity
 import com.example.data.PrintRecordEntity
 import com.example.data.SpoolWeighInEntity
+import com.example.data.WasteStatus
 import com.example.ui.PrintStats
 
 object ReportExporter {
@@ -10,6 +12,7 @@ object ReportExporter {
     fun buildCsvReport(
         records: List<PrintRecordEntity>,
         weighIns: List<SpoolWeighInEntity>,
+        customers: List<CustomerEntity> = emptyList(),
         settings: AppSettings,
         stats: PrintStats,
     ): String {
@@ -25,12 +28,19 @@ object ReportExporter {
             "Заказчик",
             "Срок заказа",
             "Предоплата ($cur)",
+            "Согласованная цена ($cur)",
+            "Статус заказа",
+            "Готово (шт.)",
             "Для себя",
+            "Брак",
             "Количество (шт.)",
             "Вес партии (г)",
+            "Поддержки/юбка (г)",
+            "Чистый вес (г)",
             "Вес 1 шт. (г)",
             "Пластик ($cur)",
             "Электричество ($cur)",
+            "Прочие расходы ($cur)",
             "Себестоимость партии ($cur)",
             "Себестоимость 1 шт. ($cur)",
             "Продано (шт.)",
@@ -38,6 +48,8 @@ object ReportExporter {
             "Цена продажи 1 шт. ($cur)",
             "Выручка ($cur)",
             "Прибыль с проданного ($cur)",
+            "Заметка",
+            "Теги",
             "Файл фото",
         )
         sb.appendLine(headers.joinToString(";") { escapeCsv(it) })
@@ -49,19 +61,25 @@ object ReportExporter {
 
         sorted.forEach { record ->
             val qty = record.safeQuantity
-            val soldQty = if (record.isPersonal) 0 else record.safeSoldQuantity
-            val remaining = if (record.isPersonal) 0 else record.remainingQuantity
+            val isExcludedFromSales = record.isPersonal || record.isFailed
+            val soldQty = if (isExcludedFromSales) 0 else record.safeSoldQuantity
+            val remaining = if (isExcludedFromSales) 0 else record.remainingQuantity
             val batchGrams = record.totalGrams
+            val supportGrams = record.safeSupportGrams
+            val netGrams = record.netGrams
             val unitGrams = record.gramsPerUnit
-            val plasticCost = if (record.isOrder && batchGrams <= 0.0) 0.0 else settings.plasticCostForGrams(batchGrams)
-            val electricityCost = if (record.isOrder && batchGrams <= 0.0) 0.0 else settings.electricityCostForQuantity(qty)
-            val batchCost = plasticCost + electricityCost
+            val isUnprinted = record.isOrder && batchGrams <= 0.0
+            val plasticCost = if (isUnprinted) 0.0 else settings.plasticCostForGrams(batchGrams)
+            val electricityCost = if (isUnprinted) 0.0 else settings.electricityCostForQuantity(qty)
+            val otherCost = if (isUnprinted) 0.0 else settings.otherExpenseForQuantity(qty)
+            val batchCost = plasticCost + electricityCost + otherCost
             val unitCost = if (qty > 0) batchCost / qty else 0.0
-            val salePrice = if (record.isPersonal) 0.0 else (record.salePrice ?: 0.0)
+            val salePrice = if (isExcludedFromSales) 0.0 else (record.salePrice ?: 0.0)
             val revenue = soldQty * salePrice
             val profit = soldQty * (salePrice - unitCost)
             val typeLabel = when {
                 record.isOrder -> "Заказ"
+                record.isFailed -> "Брак"
                 record.isPersonal -> "Для себя"
                 else -> "Печать"
             }
@@ -77,19 +95,28 @@ object ReportExporter {
                 record.customerName,
                 record.dueDateMillis?.let(Formatters::formatShortDate) ?: "",
                 if (record.prepayment > 0.0) Formatters.formatCsvNumber(record.prepayment) else "",
+                if (record.agreedPrice > 0.0) Formatters.formatCsvNumber(record.agreedPrice) else "",
+                if (record.isOrder) record.parsedOrderStatus.storageKey else "",
+                if (record.isOrder) record.safeReadyQuantity.toString() else "",
                 if (record.isPersonal) "Да" else "Нет",
+                if (record.isFailed) "Да" else "Нет",
                 qty.toString(),
                 Formatters.formatCsvNumber(batchGrams),
+                Formatters.formatCsvNumber(supportGrams),
+                Formatters.formatCsvNumber(netGrams),
                 Formatters.formatCsvNumber(unitGrams),
                 Formatters.formatCsvNumber(plasticCost),
                 Formatters.formatCsvNumber(electricityCost),
+                Formatters.formatCsvNumber(otherCost),
                 Formatters.formatCsvNumber(batchCost),
                 Formatters.formatCsvNumber(unitCost),
                 soldQty.toString(),
                 remaining.toString(),
-                if (!record.isPersonal && (soldQty > 0 || record.salePrice != null)) Formatters.formatCsvNumber(salePrice) else "",
+                if (!isExcludedFromSales && (soldQty > 0 || record.salePrice != null)) Formatters.formatCsvNumber(salePrice) else "",
                 Formatters.formatCsvNumber(revenue),
                 Formatters.formatCsvNumber(profit),
+                record.note,
+                record.tags,
                 photoFileName,
             )
             sb.appendLine(row.joinToString(";") { escapeCsv(it) })
@@ -105,11 +132,18 @@ object ReportExporter {
             "",
             "",
             "",
+            "",
+            "",
+            "",
+            "",
             stats.totalUnits.toString(),
             Formatters.formatCsvNumber(stats.totalGrams),
             "",
+            "",
+            "",
             Formatters.formatCsvNumber(stats.totalPlasticSpent),
             Formatters.formatCsvNumber(stats.totalElectricitySpent),
+            Formatters.formatCsvNumber(stats.totalOtherSpent),
             Formatters.formatCsvNumber(stats.totalSpent),
             "",
             stats.soldUnits.toString(),
@@ -117,6 +151,8 @@ object ReportExporter {
             "",
             Formatters.formatCsvNumber(stats.totalEarned),
             Formatters.formatCsvNumber(stats.profitOnSold),
+            "",
+            "",
             "",
         )
         sb.appendLine(totalsRow.joinToString(";") { escapeCsv(it) })
@@ -129,7 +165,7 @@ object ReportExporter {
                 .joinToString(";") { escapeCsv(it) }
         )
         sb.appendLine(
-            listOf("Всего потрачено (пластик + электричество + отходы), $cur", Formatters.formatCsvNumber(stats.totalSpent))
+            listOf("Всего потрачено (пластик + электричество + прочие + отходы), $cur", Formatters.formatCsvNumber(stats.totalSpent))
                 .joinToString(";") { escapeCsv(it) }
         )
         sb.appendLine(
@@ -173,11 +209,31 @@ object ReportExporter {
                 .joinToString(";") { escapeCsv(it) }
         )
         sb.appendLine(
+            listOf("Прочие расходы (за 1 шт.), $cur", Formatters.formatCsvNumber(settings.otherExpensePerUnit))
+                .joinToString(";") { escapeCsv(it) }
+        )
+        sb.appendLine(
             listOf("Тара пустой катушки, г", Formatters.formatCsvNumber(settings.spoolTareGrams))
                 .joinToString(";") { escapeCsv(it) }
         )
         sb.appendLine(
             listOf("Тара банки отходов, г", Formatters.formatCsvNumber(settings.wasteBinTareGrams))
+                .joinToString(";") { escapeCsv(it) }
+        )
+        sb.appendLine(
+            listOf("Цена переработки (за 1 г), $cur", Formatters.formatCsvNumber(settings.recycledPricePerGram))
+                .joinToString(";") { escapeCsv(it) }
+        )
+        sb.appendLine(
+            listOf("Округление цены до 0/5", if (settings.roundPriceTo5) "Да" else "Нет")
+                .joinToString(";") { escapeCsv(it) }
+        )
+        sb.appendLine(
+            listOf("Валюта", settings.currency.code)
+                .joinToString(";") { escapeCsv(it) }
+        )
+        sb.appendLine(
+            listOf("Единица веса", settings.weightUnit.code)
                 .joinToString(";") { escapeCsv(it) }
         )
         sb.appendLine(
@@ -201,6 +257,8 @@ object ReportExporter {
                     "Отходы (г)",
                     "Тара катушки (г)",
                     "Тара банки (г)",
+                    "Статус отходов",
+                    "Отходы после переработки (г)",
                 ).joinToString(";") { escapeCsv(it) }
             )
             weighIns.sortedByDescending { it.dateMillis }.forEach { entry ->
@@ -214,6 +272,28 @@ object ReportExporter {
                         Formatters.formatCsvNumber(entry.wasteGrossGrams),
                         Formatters.formatCsvNumber(entry.spoolTareGrams),
                         Formatters.formatCsvNumber(entry.wasteTareGrams),
+                        if (entry.parsedWasteStatus == WasteStatus.RECYCLING) "ПЕРЕРАБОТКА" else "МУСОР",
+                        if (entry.wasteAfterRecycleGrossGrams > 0.0) Formatters.formatCsvNumber(entry.wasteAfterRecycleGrossGrams) else "",
+                    ).joinToString(";") { escapeCsv(it) }
+                )
+            }
+        }
+
+        if (customers.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine(
+                listOf(
+                    "ЗАКАЗЧИКИ",
+                    "Контакт",
+                    "Заметка",
+                ).joinToString(";") { escapeCsv(it) }
+            )
+            customers.sortedBy { it.name.lowercase() }.forEach { customer ->
+                sb.appendLine(
+                    listOf(
+                        customer.name,
+                        customer.contact,
+                        customer.note,
                     ).joinToString(";") { escapeCsv(it) }
                 )
             }

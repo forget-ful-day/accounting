@@ -9,17 +9,25 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.AppDatabase
 import com.example.data.AppSettings
+import com.example.data.CurrencyOption
+import com.example.data.CustomerEntity
+import com.example.data.OrderStatus
 import com.example.data.PhotoStorageManager
 import com.example.data.PrintRecordEntity
 import com.example.data.PrintRepository
 import com.example.data.SettingsDataStore
 import com.example.data.SpoolWeighInEntity
 import com.example.data.StorageStats
+import com.example.data.WasteStatus
+import com.example.data.WeightUnit
 import com.example.ui.theme.ThemeMode
 import com.example.util.BackupArchiveManager
 import com.example.util.Formatters
 import com.example.util.ImportPreview
+import com.example.util.OrderNotificationHelper
+import com.example.util.PdfReportExporter
 import com.example.util.ReportExporter
+import com.example.widget.SloyAppWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +47,7 @@ enum class AppDestination(val route: String) {
     ORDERS("orders"),
     PLASTIC("plastic"),
     FINANCE("finance"),
+    CUSTOMERS("customers"),
     SETTINGS("settings"),
 }
 
@@ -48,6 +57,42 @@ enum class ModelFilter {
     SOLD,
 }
 
+enum class ModelSort {
+    DATE_DESC,
+    WEIGHT_DESC,
+    COST_DESC,
+    QTY_DESC,
+}
+
+enum class OrderFilter {
+    ACTIVE,
+    QUEUED,
+    PRINTING,
+    READY,
+    COMPLETED,
+}
+
+enum class TimePeriod(@param:StringRes val labelRes: Int) {
+    DAY(R.string.period_day),
+    WEEK(R.string.period_week),
+    MONTH(R.string.period_month),
+    ALL(R.string.period_all);
+
+    fun cutoffMillis(todayStart: Long = Formatters.todayLocalStartMillis()): Long? = when (this) {
+        DAY -> todayStart
+        WEEK -> todayStart - TimeUnit.DAYS.toMillis(6)
+        MONTH -> todayStart - TimeUnit.DAYS.toMillis(29)
+        ALL -> null
+    }
+}
+
+data class WarehouseItem(
+    val modelName: String,
+    val totalAdded: Int,
+    val totalSold: Int,
+    val inStock: Int,
+)
+
 data class PrintStats(
     val totalBatches: Int = 0,
     val totalUnits: Int = 0,
@@ -56,6 +101,7 @@ data class PrintStats(
     val totalGrams: Double = 0.0,
     val totalPlasticSpent: Double = 0.0,
     val totalElectricitySpent: Double = 0.0,
+    val totalOtherSpent: Double = 0.0,
     val totalSpent: Double = 0.0,
     val totalEarned: Double = 0.0,
     val soldCostBasis: Double = 0.0,
@@ -64,22 +110,31 @@ data class PrintStats(
     val latestSpoolsRemainingGrams: Double = 0.0,
     val latestSpoolsRemainingValue: Double = 0.0,
     val latestWasteGrams: Double = 0.0,
+    val latestWasteAfterRecycleGrams: Double = 0.0,
     val latestWasteCost: Double = 0.0,
+    val latestWasteStatus: WasteStatus = WasteStatus.TRASH,
+    val latestRecycledValue: Double = 0.0,
 ) {
     val netBalance: Double get() = totalEarned - totalSpent
 }
 
 data class PrintFormState(
     val modelName: String = "",
-    val gramsText: String = "", // вес модели (при 1 шт.) или вес всей партии (при >1 шт.)
+    val gramsText: String = "", // общий вес модели (при 1 шт.) или всей партии (при >1 шт.)
+    val supportGramsText: String = "", // вес поддержек/юбки (вычитается из чистого веса)
+    val isFailed: Boolean = false,
     val quantity: Int = 1,
     val printDateMillis: Long = Formatters.todayLocalStartMillis(),
     val photoPath: String? = null,
+    val note: String = "",
+    val tagsText: String = "",
     val isOrder: Boolean = false,
     val isPersonal: Boolean = false,
+    val orderStatus: OrderStatus = OrderStatus.QUEUED,
     val dueDateMillis: Long = Formatters.todayLocalStartMillis(),
     val customerName: String = "",
     val prepaymentText: String = "",
+    val agreedPriceText: String = "",
     val nameErrorRes: Int? = null,
     val gramsErrorRes: Int? = null,
     val prepaymentErrorRes: Int? = null,
@@ -87,32 +142,123 @@ data class PrintFormState(
     val isSavingPhoto: Boolean = false,
 )
 
+private data class FilterSelection(
+    val modelFilter: ModelFilter = ModelFilter.ALL,
+    val modelSort: ModelSort = ModelSort.DATE_DESC,
+    val selectedTag: String? = null,
+    val orderFilter: OrderFilter = OrderFilter.ACTIVE,
+    val timePeriod: TimePeriod = TimePeriod.ALL,
+)
+
 data class MainUiState(
     val records: List<PrintRecordEntity> = emptyList(),
     val weighIns: List<SpoolWeighInEntity> = emptyList(),
+    val customers: List<CustomerEntity> = emptyList(),
     val settings: AppSettings = AppSettings(),
     val modelFilter: ModelFilter = ModelFilter.ALL,
+    val modelSort: ModelSort = ModelSort.DATE_DESC,
+    val selectedTag: String? = null,
+    val orderFilter: OrderFilter = OrderFilter.ACTIVE,
+    val timePeriod: TimePeriod = TimePeriod.ALL,
     val stats: PrintStats = PrintStats(),
+    val periodStats: PrintStats = PrintStats(),
     val storageStats: StorageStats = StorageStats(0, 0L),
     val daysSinceLastWeighIn: Int? = null,
     val isWeighInDue: Boolean = true,
 ) {
     val activeOrders: List<PrintRecordEntity>
         get() = records
-            .filter { it.isOrder && !it.isFullySold }
+            .filter { it.isActiveOrder }
             .sortedWith(
                 compareBy<PrintRecordEntity> { it.dueDateMillis ?: Long.MAX_VALUE }
                     .thenBy { it.createdAt }
             )
 
+    val allOrders: List<PrintRecordEntity>
+        get() = records
+            .filter { it.isOrder }
+            .sortedWith(
+                compareBy<PrintRecordEntity> { it.parsedOrderStatus == OrderStatus.COMPLETED }
+                    .thenBy { it.dueDateMillis ?: Long.MAX_VALUE }
+                    .thenBy { it.createdAt }
+            )
+
+    val filteredOrders: List<PrintRecordEntity>
+        get() = when (orderFilter) {
+            OrderFilter.ACTIVE -> allOrders.filter { it.isActiveOrder }
+            OrderFilter.QUEUED -> allOrders.filter { it.parsedOrderStatus == OrderStatus.QUEUED && it.isActiveOrder }
+            OrderFilter.PRINTING -> allOrders.filter { it.parsedOrderStatus == OrderStatus.PRINTING && it.isActiveOrder }
+            OrderFilter.READY -> allOrders.filter { it.parsedOrderStatus == OrderStatus.READY && it.isActiveOrder }
+            OrderFilter.COMPLETED -> allOrders.filter { it.parsedOrderStatus == OrderStatus.COMPLETED || it.isFullySold }
+        }
+
+    val periodCutoffMillis: Long?
+        get() = timePeriod.cutoffMillis()
+
+    val periodRecords: List<PrintRecordEntity>
+        get() {
+            val cutoff = periodCutoffMillis ?: return records
+            return records.filter { it.printDateMillis >= cutoff }
+        }
+
+    val periodWeighIns: List<SpoolWeighInEntity>
+        get() {
+            val cutoff = periodCutoffMillis ?: return weighIns
+            return weighIns.filter { it.dateMillis >= cutoff }
+        }
+
     val modelRecords: List<PrintRecordEntity>
-        get() = records.filter { !(it.isOrder && !it.isFullySold) }
+        get() = periodRecords.filter { !it.isActiveOrder }
+
+    val availableTags: List<String>
+        get() = records
+            .filter { !it.isActiveOrder }
+            .flatMap { it.parsedTags }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+
+    val warehouseItems: List<WarehouseItem>
+        get() = records
+            .filter { !it.isActiveOrder && !it.isPersonal && !it.isFailed }
+            .groupBy { it.modelName.trim().lowercase() }
+            .map { (_, items) ->
+                val displayName = items.first().modelName.trim()
+                val added = items.sumOf { it.safeQuantity }
+                val sold = items.sumOf { it.safeSoldQuantity }
+                WarehouseItem(
+                    modelName = displayName,
+                    totalAdded = added,
+                    totalSold = sold,
+                    inStock = (added - sold).coerceAtLeast(0),
+                )
+            }
+            .sortedWith(compareByDescending<WarehouseItem> { it.inStock }.thenBy { it.modelName.lowercase() })
 
     val filteredModels: List<PrintRecordEntity>
-        get() = when (modelFilter) {
-            ModelFilter.ALL -> modelRecords
-            ModelFilter.UNSOLD -> modelRecords.filter { !it.isPersonal && it.remainingQuantity > 0 }
-            ModelFilter.SOLD -> modelRecords.filter { !it.isPersonal && it.hasAnySold }
+        get() {
+            val base = when (modelFilter) {
+                ModelFilter.ALL -> modelRecords
+                ModelFilter.UNSOLD -> modelRecords.filter { !it.isPersonal && !it.isFailed && it.remainingQuantity > 0 }
+                ModelFilter.SOLD -> modelRecords.filter { !it.isPersonal && !it.isFailed && it.hasAnySold }
+            }
+            val tagged = if (!selectedTag.isNullOrBlank()) {
+                base.filter { record ->
+                    record.parsedTags.any { it.equals(selectedTag, ignoreCase = true) }
+                }
+            } else {
+                base
+            }
+            return when (modelSort) {
+                ModelSort.DATE_DESC -> tagged.sortedWith(
+                    compareByDescending<PrintRecordEntity> { it.printDateMillis }
+                        .thenByDescending { it.createdAt }
+                )
+                ModelSort.WEIGHT_DESC -> tagged.sortedByDescending { it.totalGrams }
+                ModelSort.COST_DESC -> tagged.sortedByDescending {
+                    if (it.isOrder && it.totalGrams <= 0.0) 0.0 else settings.batchCost(it.totalGrams, it.safeQuantity)
+                }
+                ModelSort.QTY_DESC -> tagged.sortedByDescending { it.safeQuantity }
+            }
         }
 }
 
@@ -128,36 +274,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PrintRepository(
         dao = database.printRecordDao(),
         weighInDao = database.spoolWeighInDao(),
+        customerDao = database.customerDao(),
         settingsDataStore = settingsDataStore,
         photoStorageManager = photoStorageManager,
     )
 
-    private val selectedFilter = MutableStateFlow(ModelFilter.ALL)
+    private val filtersFlow = MutableStateFlow(FilterSelection())
     private val storageStatsFlow = MutableStateFlow(StorageStats(0, 0L))
 
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 4)
     val messages = _messages.asSharedFlow()
 
     val uiState: StateFlow<MainUiState> = combine(
-        repository.allRecords,
-        repository.allWeighIns,
+        combine(
+            repository.allRecords,
+            repository.allWeighIns,
+            repository.allCustomers,
+        ) { records, weighIns, customers -> Triple(records, weighIns, customers) },
         repository.settings,
-        selectedFilter,
+        filtersFlow,
         storageStatsFlow,
-    ) { records, weighIns, settings, filter, storageStats ->
-        val stats = computeStats(records, weighIns, settings)
+    ) { (records, weighIns, customers), settings, filters, storageStats ->
+        val allTimeStats = computeStats(records, weighIns, settings)
+        val cutoff = filters.timePeriod.cutoffMillis()
+        val periodRecords = if (cutoff == null) records else records.filter { it.printDateMillis >= cutoff }
+        val periodWeighIns = if (cutoff == null) weighIns else weighIns.filter { it.dateMillis >= cutoff }
+        val periodStats = computeStats(periodRecords, periodWeighIns, settings, fallbackLatestWeighIn = weighIns.firstOrNull())
+
         val latestDate = weighIns.firstOrNull()?.dateMillis
         val daysSince = latestDate?.let { dateMillis ->
             val diffMillis = (Formatters.todayLocalStartMillis() - dateMillis).coerceAtLeast(0L)
             TimeUnit.MILLISECONDS.toDays(diffMillis).toInt()
         }
         val isDue = daysSince == null || daysSince >= AppSettings.WEIGH_IN_INTERVAL_DAYS
+
+        val validTag = filters.selectedTag?.takeIf { tag ->
+            records.any { !it.isActiveOrder && it.parsedTags.any { t -> t.equals(tag, ignoreCase = true) } }
+        }
+
         MainUiState(
             records = records,
             weighIns = weighIns,
+            customers = customers,
             settings = settings,
-            modelFilter = filter,
-            stats = stats,
+            modelFilter = filters.modelFilter,
+            modelSort = filters.modelSort,
+            selectedTag = validTag,
+            orderFilter = filters.orderFilter,
+            timePeriod = filters.timePeriod,
+            stats = allTimeStats,
+            periodStats = periodStats,
             storageStats = storageStats,
             daysSinceLastWeighIn = daysSince,
             isWeighInDue = isDue,
@@ -170,28 +336,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshStorageStats()
+        viewModelScope.launch {
+            combine(repository.allRecords, repository.settings) { records, settings ->
+                records to settings
+            }.collect { (records, settings) ->
+                OrderNotificationHelper.syncOrderReminders(
+                    context = getApplication(),
+                    orders = records.filter { it.isOrder },
+                    enabled = settings.orderRemindersEnabled,
+                )
+                SloyAppWidgetProvider.requestUpdate(getApplication())
+            }
+        }
+        viewModelScope.launch {
+            repository.allWeighIns.collect {
+                SloyAppWidgetProvider.requestUpdate(getApplication())
+            }
+        }
     }
 
     private fun computeStats(
         records: List<PrintRecordEntity>,
         weighIns: List<SpoolWeighInEntity>,
         settings: AppSettings,
+        fallbackLatestWeighIn: SpoolWeighInEntity? = null,
     ): PrintStats {
-        val printedRecords = records.filter { !(it.isOrder && !it.isFullySold) && !(it.isOrder && it.totalGrams <= 0.0) }
-        val sellableRecords = printedRecords.filter { !it.isPersonal }
+        val printedRecords = records.filter { !it.isActiveOrder && !(it.isOrder && it.totalGrams <= 0.0) }
+        val sellableRecords = printedRecords.filter { !it.isPersonal && !it.isFailed }
         val totalUnits = printedRecords.sumOf { it.safeQuantity }
         val soldUnits = sellableRecords.sumOf { it.safeSoldQuantity }
         val remainingUnits = sellableRecords.sumOf { it.remainingQuantity }
         val totalGrams = printedRecords.sumOf { it.totalGrams }
         val totalPlasticSpent = settings.plasticCostForGrams(totalGrams)
         val totalElectricitySpent = printedRecords.sumOf { settings.electricityCostForQuantity(it.safeQuantity) }
+        val totalOtherSpent = printedRecords.sumOf { settings.otherExpenseForQuantity(it.safeQuantity) }
 
-        val latestWeighIn = weighIns.firstOrNull()
+        val latestWeighIn = weighIns.firstOrNull() ?: fallbackLatestWeighIn
+        val periodWeighInForWaste = weighIns.firstOrNull()
         val latestSpoolsGrams = latestWeighIn?.totalSpoolsNetWithTare(settings.spoolTareGrams) ?: 0.0
-        val latestWasteGrams = latestWeighIn?.wasteNetWithTare(settings.wasteBinTareGrams) ?: 0.0
-        val latestWasteCost = settings.plasticCostForGrams(latestWasteGrams)
+        val latestWasteGrams = periodWeighInForWaste?.wasteNetWithTare(settings.wasteBinTareGrams) ?: 0.0
+        val latestWasteAfterGrams = periodWeighInForWaste?.wasteAfterRecycleNetWithTare(settings.wasteBinTareGrams) ?: 0.0
+        val latestWasteStatus = periodWeighInForWaste?.parsedWasteStatus ?: WasteStatus.TRASH
+        val latestWasteCost = settings.wasteCostForStatus(latestWasteGrams, latestWasteStatus, latestWasteAfterGrams)
+        val latestRecycledValue = if (latestWasteStatus == WasteStatus.RECYCLING) {
+            settings.recycledSecondaryValue(latestWasteAfterGrams, latestWasteGrams)
+        } else 0.0
 
-        val totalSpent = totalPlasticSpent + totalElectricitySpent + latestWasteCost
+        val totalSpent = totalPlasticSpent + totalElectricitySpent + totalOtherSpent + latestWasteCost
 
         val totalEarned = sellableRecords.sumOf { record ->
             record.safeSoldQuantity * (record.salePrice ?: 0.0)
@@ -212,6 +403,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             totalGrams = totalGrams,
             totalPlasticSpent = totalPlasticSpent,
             totalElectricitySpent = totalElectricitySpent,
+            totalOtherSpent = totalOtherSpent,
             totalSpent = totalSpent,
             totalEarned = totalEarned,
             soldCostBasis = soldCostBasis,
@@ -220,12 +412,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             latestSpoolsRemainingGrams = latestSpoolsGrams,
             latestSpoolsRemainingValue = settings.plasticCostForGrams(latestSpoolsGrams),
             latestWasteGrams = latestWasteGrams,
+            latestWasteAfterRecycleGrams = latestWasteAfterGrams,
             latestWasteCost = latestWasteCost,
+            latestWasteStatus = latestWasteStatus,
+            latestRecycledValue = latestRecycledValue,
         )
     }
 
     fun setModelFilter(filter: ModelFilter) {
-        selectedFilter.value = filter
+        filtersFlow.value = filtersFlow.value.copy(modelFilter = filter)
+    }
+
+    fun setModelSort(sort: ModelSort) {
+        filtersFlow.value = filtersFlow.value.copy(modelSort = sort)
+    }
+
+    fun setSelectedTag(tag: String?) {
+        filtersFlow.value = filtersFlow.value.copy(
+            selectedTag = if (filters.selectedTagEquals(tag)) null else tag
+        )
+    }
+
+    private val filters get() = filtersFlow.value
+    private fun FilterSelection.selectedTagEquals(tag: String?): Boolean =
+        selectedTag != null && tag != null && selectedTag.equals(tag, ignoreCase = true)
+
+    fun setOrderFilter(filter: OrderFilter) {
+        filtersFlow.value = filtersFlow.value.copy(orderFilter = filter)
+    }
+
+    fun setTimePeriod(period: TimePeriod) {
+        filtersFlow.value = filtersFlow.value.copy(timePeriod = period)
     }
 
     fun createDirectPhotoFile(): File = photoStorageManager.createDirectPhotoFile()
@@ -268,26 +485,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 Formatters.parseDecimalInput(form.prepaymentText)?.coerceAtLeast(0.0) ?: return
             }
+            val agreedPrice = if (form.agreedPriceText.isBlank()) {
+                0.0
+            } else {
+                Formatters.parseDecimalInput(form.agreedPriceText)?.coerceAtLeast(0.0) ?: 0.0
+            }
             viewModelScope.launch {
+                val customerClean = form.customerName.trim()
                 repository.addRecord(
                     PrintRecordEntity(
                         modelName = name,
                         photoPath = null,
                         gramsUsed = 0.0,
+                        supportGrams = 0.0,
+                        isFailed = false,
                         filamentType = Formatters.DEFAULT_MATERIAL,
                         filamentColorHex = null,
                         printDateMillis = Formatters.todayLocalStartMillis(),
-                        note = "",
+                        note = form.note.trim(),
+                        tags = form.tagsText.trim(),
                         quantity = qty,
                         soldQuantity = 0,
-                        isSold = false,
+                        readyQuantity = if (form.orderStatus == OrderStatus.READY || form.orderStatus == OrderStatus.COMPLETED) qty else 0,
+                        isSold = form.orderStatus == OrderStatus.COMPLETED,
                         salePrice = null,
                         isOrder = true,
+                        orderStatus = form.orderStatus.storageKey,
                         dueDateMillis = form.dueDateMillis,
-                        customerName = form.customerName.trim(),
+                        customerName = customerClean,
                         prepayment = prepayment,
+                        agreedPrice = agreedPrice,
                     )
                 )
+                autoEnsureCustomer(customerClean)
                 _messages.tryEmit(UiMessage.Text(R.string.msg_order_saved))
                 onSuccess()
             }
@@ -296,6 +526,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val totalBatchGrams = Formatters.parseDecimalInput(form.gramsText)
         if (totalBatchGrams == null || totalBatchGrams <= 0.0) return
+        val supportGrams = (Formatters.parseDecimalInput(form.supportGramsText) ?: 0.0)
+            .coerceIn(0.0, totalBatchGrams)
 
         viewModelScope.launch {
             repository.addRecord(
@@ -303,17 +535,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     modelName = name,
                     photoPath = form.photoPath,
                     gramsUsed = totalBatchGrams,
+                    supportGrams = supportGrams,
+                    isFailed = form.isFailed,
                     filamentType = Formatters.DEFAULT_MATERIAL,
                     filamentColorHex = null,
                     printDateMillis = form.printDateMillis,
-                    note = "",
+                    note = form.note.trim(),
+                    tags = form.tagsText.trim(),
                     quantity = qty,
                     soldQuantity = 0,
                     isSold = false,
                     salePrice = null,
                     isOrder = false,
                     dueDateMillis = null,
-                    isPersonal = form.isPersonal,
+                    isPersonal = form.isPersonal && !form.isFailed,
                 )
             )
             refreshStorageStats()
@@ -331,7 +566,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val qty = form.quantity.coerceAtLeast(1)
         if (name.isEmpty()) return
 
-        val clampedSold = if (form.isPersonal && !form.isOrder) 0 else original.safeSoldQuantity.coerceIn(0, qty)
+        val isExcluded = (form.isPersonal || form.isFailed) && !form.isOrder
+        val clampedSold = if (isExcluded) 0 else original.safeSoldQuantity.coerceIn(0, qty)
 
         if (form.isOrder) {
             val prepayment = if (form.prepaymentText.isBlank()) {
@@ -339,28 +575,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 Formatters.parseDecimalInput(form.prepaymentText)?.coerceAtLeast(0.0) ?: return
             }
+            val agreedPrice = if (form.agreedPriceText.isBlank()) {
+                0.0
+            } else {
+                Formatters.parseDecimalInput(form.agreedPriceText)?.coerceAtLeast(0.0) ?: 0.0
+            }
+            val totalGrams = if (original.isFullySold) {
+                Formatters.parseDecimalInput(form.gramsText) ?: original.gramsUsed
+            } else {
+                0.0
+            }
+            val supportGrams = if (original.isFullySold) {
+                (Formatters.parseDecimalInput(form.supportGramsText) ?: original.supportGrams)
+                    .coerceIn(0.0, totalGrams)
+            } else {
+                0.0
+            }
+            val effectiveStatus = if (clampedSold >= qty && original.isFullySold) OrderStatus.COMPLETED else form.orderStatus
             viewModelScope.launch {
+                val customerClean = form.customerName.trim()
                 val updated = original.copy(
                     modelName = name,
                     photoPath = if (original.isFullySold) form.photoPath else null,
-                    gramsUsed = if (original.isFullySold) {
-                        Formatters.parseDecimalInput(form.gramsText) ?: original.gramsUsed
-                    } else {
-                        0.0
-                    },
+                    gramsUsed = totalGrams,
+                    supportGrams = supportGrams,
+                    isFailed = false,
                     filamentType = Formatters.DEFAULT_MATERIAL,
                     filamentColorHex = null,
-                    note = "",
+                    note = form.note.trim(),
+                    tags = form.tagsText.trim(),
                     quantity = qty,
                     soldQuantity = clampedSold,
-                    isSold = clampedSold >= qty,
+                    readyQuantity = original.readyQuantity.coerceIn(0, qty),
+                    isSold = effectiveStatus == OrderStatus.COMPLETED || clampedSold >= qty,
                     isOrder = true,
+                    orderStatus = effectiveStatus.storageKey,
                     dueDateMillis = form.dueDateMillis,
-                    customerName = form.customerName.trim(),
+                    customerName = customerClean,
                     prepayment = prepayment,
+                    agreedPrice = agreedPrice,
                     isPersonal = false,
                 )
                 repository.updateRecord(updated, previousPhotoPath = original.photoPath)
+                autoEnsureCustomer(customerClean)
                 refreshStorageStats()
                 _messages.tryEmit(UiMessage.Text(R.string.msg_record_updated))
                 onSuccess()
@@ -370,28 +627,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val totalBatchGrams = Formatters.parseDecimalInput(form.gramsText)
         if (totalBatchGrams == null || totalBatchGrams <= 0.0) return
+        val supportGrams = (Formatters.parseDecimalInput(form.supportGramsText) ?: 0.0)
+            .coerceIn(0.0, totalBatchGrams)
 
         viewModelScope.launch {
             val updated = original.copy(
                 modelName = name,
                 photoPath = form.photoPath,
                 gramsUsed = totalBatchGrams,
+                supportGrams = supportGrams,
+                isFailed = form.isFailed,
                 filamentType = Formatters.DEFAULT_MATERIAL,
                 filamentColorHex = null,
                 printDateMillis = form.printDateMillis,
-                note = "",
+                note = form.note.trim(),
+                tags = form.tagsText.trim(),
                 quantity = qty,
                 soldQuantity = clampedSold,
-                isSold = !form.isPersonal && clampedSold >= qty,
-                salePrice = if (form.isPersonal) null else original.salePrice,
+                isSold = !isExcluded && clampedSold >= qty,
+                salePrice = if (isExcluded) null else original.salePrice,
                 isOrder = false,
                 dueDateMillis = null,
-                isPersonal = form.isPersonal,
+                isPersonal = form.isPersonal && !form.isFailed,
             )
             repository.updateRecord(updated, previousPhotoPath = original.photoPath)
             refreshStorageStats()
             _messages.tryEmit(UiMessage.Text(R.string.msg_record_updated))
             onSuccess()
+        }
+    }
+
+    private suspend fun autoEnsureCustomer(name: String) {
+        if (name.isBlank()) return
+        val exists = uiState.value.customers.any { it.name.trim().equals(name, ignoreCase = true) }
+        if (!exists) {
+            repository.addCustomer(CustomerEntity(name = name))
         }
     }
 
@@ -407,11 +677,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSoldQuantity(record: PrintRecordEntity, soldQuantity: Int) {
         viewModelScope.launch {
             val clamped = soldQuantity.coerceIn(0, record.safeQuantity)
+            val currentSettings = uiState.value.settings
             val defaultPrice = if (clamped > 0 && record.salePrice == null) {
                 if (record.isOrder && record.totalGrams <= 0.0) {
                     0.0
                 } else {
-                    uiState.value.settings.unitCostFromBatch(record.totalGrams, record.safeQuantity)
+                    currentSettings.applyPriceRounding(
+                        currentSettings.unitCostFromBatch(record.totalGrams, record.safeQuantity)
+                    )
                 }
             } else {
                 record.salePrice
@@ -440,18 +713,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateOrderReadyQuantity(order: PrintRecordEntity, readyQty: Int) {
+        viewModelScope.launch {
+            repository.updateOrderReadyQuantity(order, readyQty)
+        }
+    }
+
+    fun updateOrderStatus(order: PrintRecordEntity, status: OrderStatus) {
+        viewModelScope.launch {
+            repository.updateOrderStatus(order, status)
+        }
+    }
+
     fun completeOrder(
         order: PrintRecordEntity,
         photoPath: String?,
         totalBatchGrams: Double,
+        supportGrams: Double,
         desiredNetProfit: Double,
         onSuccess: () -> Unit,
     ) {
         val currentSettings = uiState.value.settings
         val qty = order.safeQuantity
-        val batchCost = currentSettings.plasticCostForGrams(totalBatchGrams) +
-            currentSettings.electricityCostForQuantity(qty)
-        val totalOrderPrice = batchCost + desiredNetProfit.coerceAtLeast(0.0)
+        val batchCost = currentSettings.batchCost(totalBatchGrams, qty)
+        val rawTotal = batchCost + desiredNetProfit.coerceAtLeast(0.0)
+        val totalOrderPrice = currentSettings.applyPriceRounding(rawTotal)
         val salePricePerUnit = totalOrderPrice / qty
 
         viewModelScope.launch {
@@ -459,6 +745,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 record = order,
                 photoPath = photoPath,
                 totalBatchGrams = totalBatchGrams,
+                supportGrams = supportGrams,
                 salePricePerUnit = salePricePerUnit,
                 completionDateMillis = Formatters.todayLocalStartMillis(),
             )
@@ -474,6 +761,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         spool3Gross: Double,
         spool4Gross: Double,
         wasteGross: Double,
+        wasteAfterRecycleGross: Double,
+        wasteStatus: WasteStatus,
         dateMillis: Long,
         onSuccess: () -> Unit,
     ) {
@@ -487,12 +776,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     spool3GrossGrams = spool3Gross.coerceAtLeast(0.0),
                     spool4GrossGrams = spool4Gross.coerceAtLeast(0.0),
                     wasteGrossGrams = wasteGross.coerceAtLeast(0.0),
+                    wasteAfterRecycleGrossGrams = if (wasteStatus == WasteStatus.RECYCLING) {
+                        wasteAfterRecycleGross.coerceAtLeast(0.0)
+                    } else 0.0,
+                    wasteStatus = wasteStatus.storageKey,
                     spoolTareGrams = currentSettings.spoolTareGrams,
                     wasteTareGrams = currentSettings.wasteBinTareGrams,
                 )
             )
             _messages.tryEmit(UiMessage.Text(R.string.msg_weigh_in_saved))
             onSuccess()
+        }
+    }
+
+    fun updateWeighInWasteStatus(
+        entry: SpoolWeighInEntity,
+        status: WasteStatus,
+        wasteAfterRecycleGross: Double = entry.wasteAfterRecycleGrossGrams,
+    ) {
+        viewModelScope.launch {
+            repository.updateWeighInWasteStatus(entry, status, wasteAfterRecycleGross)
         }
     }
 
@@ -503,19 +806,93 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateCostSettings(pricePerKg: Double, overheadPerUnit: Double) {
+    fun saveCustomer(
+        id: Long = 0L,
+        name: String,
+        contact: String,
+        note: String,
+        onSuccess: () -> Unit = {},
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        viewModelScope.launch {
+            if (id > 0L) {
+                repository.updateCustomer(
+                    CustomerEntity(
+                        id = id,
+                        name = cleanName,
+                        contact = contact.trim(),
+                        note = note.trim(),
+                    )
+                )
+            } else {
+                repository.addCustomer(
+                    CustomerEntity(
+                        name = cleanName,
+                        contact = contact.trim(),
+                        note = note.trim(),
+                    )
+                )
+            }
+            _messages.tryEmit(UiMessage.Text(R.string.msg_customer_saved))
+            onSuccess()
+        }
+    }
+
+    fun deleteCustomer(customer: CustomerEntity) {
+        viewModelScope.launch {
+            repository.deleteCustomer(customer)
+            _messages.tryEmit(UiMessage.Text(R.string.msg_customer_deleted))
+        }
+    }
+
+    fun updateCostSettings(
+        pricePerKg: Double,
+        overheadPerUnit: Double,
+        otherExpensePerUnit: Double,
+    ) {
         viewModelScope.launch {
             repository.updatePricePerKg(pricePerKg)
             repository.updateOverheadPerUnit(overheadPerUnit)
+            repository.updateOtherExpensePerUnit(otherExpensePerUnit)
             _messages.tryEmit(UiMessage.Text(R.string.msg_settings_saved))
         }
     }
 
-    fun updateTareSettings(spoolTareGrams: Double, wasteBinTareGrams: Double) {
+    fun updateTareSettings(
+        spoolTareGrams: Double,
+        wasteBinTareGrams: Double,
+        recycledPricePerGram: Double,
+    ) {
         viewModelScope.launch {
             repository.updateSpoolTareGrams(spoolTareGrams)
             repository.updateWasteBinTareGrams(wasteBinTareGrams)
+            repository.updateRecycledPricePerGram(recycledPricePerGram)
             _messages.tryEmit(UiMessage.Text(R.string.msg_settings_saved))
+        }
+    }
+
+    fun updateRoundPriceTo5(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateRoundPriceTo5(enabled)
+        }
+    }
+
+    fun updateOrderRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateOrderRemindersEnabled(enabled)
+        }
+    }
+
+    fun updateCurrency(currency: CurrencyOption) {
+        viewModelScope.launch {
+            repository.updateCurrency(currency)
+        }
+    }
+
+    fun updateWeightUnit(unit: WeightUnit) {
+        viewModelScope.launch {
+            repository.updateWeightUnit(unit)
         }
     }
 
@@ -533,6 +910,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val csvContent = ReportExporter.buildCsvReport(
                         records = snapshot.records,
                         weighIns = snapshot.weighIns,
+                        customers = snapshot.customers,
                         settings = snapshot.settings,
                         stats = snapshot.stats,
                     )
@@ -553,6 +931,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportPdfReport(uri: Uri) {
+        viewModelScope.launch {
+            val snapshot = uiState.value
+            val periodLabel = getApplication<Application>().getString(snapshot.timePeriod.labelRes)
+            val success = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver
+                        .openOutputStream(uri)
+                        ?.use { output ->
+                            PdfReportExporter.writePdfReport(
+                                outputStream = output,
+                                periodLabel = periodLabel,
+                                records = snapshot.periodRecords,
+                                settings = snapshot.settings,
+                                stats = snapshot.periodStats,
+                            )
+                        } ?: throw IllegalStateException("Cannot open output stream")
+                    true
+                }.getOrDefault(false)
+            }
+            if (success) {
+                _messages.tryEmit(UiMessage.Text(R.string.msg_export_pdf_success))
+            } else {
+                _messages.tryEmit(UiMessage.Text(R.string.error_export_failed))
+            }
+        }
+    }
+
     fun exportZipBackup(uri: Uri) {
         viewModelScope.launch {
             val snapshot = uiState.value
@@ -561,6 +967,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val csvContent = ReportExporter.buildCsvReport(
                         records = snapshot.records,
                         weighIns = snapshot.weighIns,
+                        customers = snapshot.customers,
                         settings = snapshot.settings,
                         stats = snapshot.stats,
                     )
@@ -654,18 +1061,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     repository.replaceAllData(
                         records = recordsWithPhotos,
                         weighIns = preview.weighIns,
+                        customers = preview.customers,
                     )
                 } else {
                     val existingWeighKeys = snapshot.weighIns.mapTo(mutableSetOf()) { it.dedupKey() }
                     val newWeighIns = preview.weighIns.filter { existingWeighKeys.add(it.dedupKey()) }
+                    val existingCustomerNames = snapshot.customers.mapTo(mutableSetOf()) { it.name.trim().lowercase() }
+                    val newCustomers = preview.customers.filter { existingCustomerNames.add(it.name.trim().lowercase()) }
                     repository.insertRecords(recordsWithPhotos)
                     repository.insertWeighIns(newWeighIns)
+                    repository.insertCustomers(newCustomers)
                 }
 
                 preview.settings.pricePerKg?.let { repository.updatePricePerKg(it) }
                 preview.settings.overheadPerUnit?.let { repository.updateOverheadPerUnit(it) }
+                preview.settings.otherExpensePerUnit?.let { repository.updateOtherExpensePerUnit(it) }
                 preview.settings.spoolTareGrams?.let { repository.updateSpoolTareGrams(it) }
                 preview.settings.wasteBinTareGrams?.let { repository.updateWasteBinTareGrams(it) }
+                preview.settings.recycledPricePerGram?.let { repository.updateRecycledPricePerGram(it) }
+                preview.settings.recycledWasteDiscountPercent?.let { repository.updateRecycledWasteDiscountPercent(it) }
+                preview.settings.roundPriceTo5?.let { repository.updateRoundPriceTo5(it) }
+                preview.settings.currency?.let { repository.updateCurrency(it) }
+                preview.settings.weightUnit?.let { repository.updateWeightUnit(it) }
 
                 refreshStorageStats()
                 _messages.tryEmit(UiMessage.Text(R.string.msg_import_success))
@@ -678,7 +1095,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun PrintRecordEntity.dedupKey(): String =
-        "${modelName.trim().lowercase()}|$printDateMillis|${Math.round(gramsUsed * 10)}|$safeQuantity|$isOrder|$isPersonal|${customerName.trim().lowercase()}"
+        "${modelName.trim().lowercase()}|$printDateMillis|${Math.round(gramsUsed * 10)}|$safeQuantity|$isOrder|$isPersonal|$isFailed|${customerName.trim().lowercase()}"
 
     private fun SpoolWeighInEntity.dedupKey(): String =
         "$dateMillis|${Math.round(spool1GrossGrams * 10)}|${Math.round(spool2GrossGrams * 10)}|${Math.round(spool3GrossGrams * 10)}|${Math.round(spool4GrossGrams * 10)}|${Math.round(wasteGrossGrams * 10)}"

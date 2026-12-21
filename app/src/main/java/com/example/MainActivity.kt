@@ -30,9 +30,9 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Print
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +74,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.UiMessage
 import com.example.ui.components.CompleteOrderSheet
 import com.example.ui.components.EditPrintSheet
+import com.example.ui.screens.CustomersScreen
 import com.example.ui.screens.FinanceScreen
 import com.example.ui.screens.ModelsScreen
 import com.example.ui.screens.OrdersScreen
@@ -119,7 +120,8 @@ private val mainNavItems = listOf(
 private fun isSecondaryDestination(destination: AppDestination): Boolean =
     destination == AppDestination.SETTINGS ||
         destination == AppDestination.FINANCE ||
-        destination == AppDestination.PLASTIC
+        destination == AppDestination.PLASTIC ||
+        destination == AppDestination.CUSTOMERS
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -173,6 +175,8 @@ private fun SloyApp(viewModel: MainViewModel) {
 
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.LOG) }
     var lastMainTab by rememberSaveable { mutableStateOf(AppDestination.LOG) }
+    var customersReturnTo by rememberSaveable { mutableStateOf(AppDestination.SETTINGS) }
+    var openLogInOrderMode by rememberSaveable { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<PrintRecordEntity?>(null) }
     var completingOrder by remember { mutableStateOf<PrintRecordEntity?>(null) }
 
@@ -182,6 +186,7 @@ private fun SloyApp(viewModel: MainViewModel) {
     val navigateBack = {
         currentDestination = when (currentDestination) {
             AppDestination.FINANCE, AppDestination.PLASTIC -> AppDestination.SETTINGS
+            AppDestination.CUSTOMERS -> customersReturnTo
             AppDestination.SETTINGS -> lastMainTab
             else -> AppDestination.LOG
         }
@@ -208,20 +213,40 @@ private fun SloyApp(viewModel: MainViewModel) {
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                TopAppBar(
-                    title = {
-                        if (isSecondary) {
+                if (isSecondary) {
+                    TopAppBar(
+                        title = {
                             Text(
                                 text = when (currentDestination) {
                                     AppDestination.SETTINGS -> stringResource(R.string.screen_settings_title)
                                     AppDestination.FINANCE -> stringResource(R.string.screen_finance_title)
                                     AppDestination.PLASTIC -> stringResource(R.string.screen_plastic_title)
+                                    AppDestination.CUSTOMERS -> stringResource(R.string.screen_customers_title)
                                     else -> stringResource(R.string.app_name)
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
+                        },
+                        navigationIcon = {
+                            IconButton(
+                                onClick = navigateBack,
+                                modifier = Modifier.testTag("top_bar_back_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_back),
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                    )
+                } else {
+                    CenterAlignedTopAppBar(
+                        title = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -245,23 +270,8 @@ private fun SloyApp(viewModel: MainViewModel) {
                                     )
                                 }
                             }
-                        }
-                    },
-                    navigationIcon = {
-                        if (isSecondary) {
-                            IconButton(
-                                onClick = navigateBack,
-                                modifier = Modifier.testTag("top_bar_back_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.cd_back),
-                                )
-                            }
-                        }
-                    },
-                    actions = {
-                        if (!isSecondary) {
+                        },
+                        actions = {
                             IconButton(
                                 onClick = {
                                     lastMainTab = currentDestination
@@ -282,13 +292,13 @@ private fun SloyApp(viewModel: MainViewModel) {
                                     )
                                 }
                             }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                )
+                        },
+                        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                    )
+                }
             },
             snackbarHost = {
                 SnackbarHost(
@@ -377,6 +387,8 @@ private fun SloyApp(viewModel: MainViewModel) {
                     when (destination) {
                         AppDestination.LOG -> PrintLogScreen(
                             uiState = uiState,
+                            initialOrderMode = openLogInOrderMode,
+                            onConsumeInitialOrderMode = { openLogInOrderMode = false },
                             createDirectPhotoFile = viewModel::createDirectPhotoFile,
                             onLoadBitmapForCrop = viewModel::loadBitmapForCropping,
                             onSaveCroppedBitmap = viewModel::saveCroppedBitmap,
@@ -391,26 +403,49 @@ private fun SloyApp(viewModel: MainViewModel) {
                         AppDestination.MODELS -> ModelsScreen(
                             uiState = uiState,
                             onFilterChange = viewModel::setModelFilter,
+                            onSortChange = viewModel::setModelSort,
+                            onTagClick = viewModel::setSelectedTag,
+                            onTimePeriodChange = viewModel::setTimePeriod,
                             onUpdateSoldQuantity = viewModel::updateSoldQuantity,
                             onUpdateSalePrice = viewModel::updateSalePrice,
                             onEditRecordClick = { record -> editingRecord = record },
+                            onAddPrintClick = {
+                                openLogInOrderMode = false
+                                lastMainTab = AppDestination.LOG
+                                currentDestination = AppDestination.LOG
+                            },
                         )
 
                         AppDestination.ORDERS -> OrdersScreen(
                             uiState = uiState,
+                            onFilterChange = viewModel::setOrderFilter,
                             onUpdateOrderQuantity = viewModel::updateOrderQuantity,
+                            onUpdateReadyQuantity = viewModel::updateOrderReadyQuantity,
+                            onUpdateOrderStatus = viewModel::updateOrderStatus,
                             onCompleteOrderClick = { order -> completingOrder = order },
                             onEditOrderClick = { order -> editingRecord = order },
+                            onOpenCustomersClick = {
+                                customersReturnTo = AppDestination.ORDERS
+                                currentDestination = AppDestination.CUSTOMERS
+                            },
+                            onAddOrderClick = {
+                                openLogInOrderMode = true
+                                lastMainTab = AppDestination.LOG
+                                currentDestination = AppDestination.LOG
+                            },
                         )
 
                         AppDestination.PLASTIC -> PlasticScreen(
                             uiState = uiState,
                             onSaveWeighIn = viewModel::saveWeighIn,
+                            onUpdateWasteStatus = viewModel::updateWeighInWasteStatus,
                             onDeleteWeighIn = viewModel::deleteWeighIn,
                         )
 
                         AppDestination.FINANCE -> FinanceScreen(
                             uiState = uiState,
+                            onTimePeriodChange = viewModel::setTimePeriod,
+                            onExportPdfReport = viewModel::exportPdfReport,
                             onExportCsvReport = viewModel::exportCsvReport,
                             onExportZipBackup = viewModel::exportZipBackup,
                             onParseCsvImport = viewModel::parseCsvImport,
@@ -419,12 +454,26 @@ private fun SloyApp(viewModel: MainViewModel) {
                             onEditRecordClick = { record -> editingRecord = record },
                         )
 
+                        AppDestination.CUSTOMERS -> CustomersScreen(
+                            uiState = uiState,
+                            onSaveCustomer = viewModel::saveCustomer,
+                            onDeleteCustomer = viewModel::deleteCustomer,
+                        )
+
                         AppDestination.SETTINGS -> SettingsScreen(
                             uiState = uiState,
                             onOpenFinanceClick = { currentDestination = AppDestination.FINANCE },
                             onOpenPlasticClick = { currentDestination = AppDestination.PLASTIC },
+                            onOpenCustomersClick = {
+                                customersReturnTo = AppDestination.SETTINGS
+                                currentDestination = AppDestination.CUSTOMERS
+                            },
                             onSaveCostSettings = viewModel::updateCostSettings,
                             onSaveTareSettings = viewModel::updateTareSettings,
+                            onRoundPriceChange = viewModel::updateRoundPriceTo5,
+                            onRemindersChange = viewModel::updateOrderRemindersEnabled,
+                            onSelectCurrency = viewModel::updateCurrency,
+                            onSelectWeightUnit = viewModel::updateWeightUnit,
                             onSelectThemeMode = viewModel::updateThemeMode,
                         )
                     }
@@ -441,11 +490,12 @@ private fun SloyApp(viewModel: MainViewModel) {
             onLoadBitmapForCrop = viewModel::loadBitmapForCropping,
             onSaveCroppedBitmap = viewModel::saveCroppedBitmap,
             onDeleteUnsavedPhoto = viewModel::deleteUnsavedPhoto,
-            onComplete = { photoPath, totalBatchGrams, desiredNetProfit ->
+            onComplete = { photoPath, totalBatchGrams, supportGrams, desiredNetProfit ->
                 viewModel.completeOrder(
                     order = order,
                     photoPath = photoPath,
                     totalBatchGrams = totalBatchGrams,
+                    supportGrams = supportGrams,
                     desiredNetProfit = desiredNetProfit,
                     onSuccess = { completingOrder = null },
                 )
@@ -458,6 +508,7 @@ private fun SloyApp(viewModel: MainViewModel) {
         EditPrintSheet(
             record = record,
             settings = uiState.settings,
+            customers = uiState.customers,
             createDirectPhotoFile = viewModel::createDirectPhotoFile,
             onLoadBitmapForCrop = viewModel::loadBitmapForCropping,
             onSaveCroppedBitmap = viewModel::saveCroppedBitmap,

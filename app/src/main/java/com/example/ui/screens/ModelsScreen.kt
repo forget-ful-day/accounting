@@ -8,9 +8,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -32,16 +36,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventNote
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,7 +90,10 @@ import com.example.data.AppSettings
 import com.example.data.PrintRecordEntity
 import com.example.ui.MainUiState
 import com.example.ui.ModelFilter
+import com.example.ui.ModelSort
 import com.example.ui.PrintStats
+import com.example.ui.TimePeriod
+import com.example.ui.WarehouseItem
 import com.example.ui.components.PhotoThumbnail
 import com.example.ui.theme.MetricLargeStyle
 import com.example.ui.theme.MetricNumberStyle
@@ -91,121 +104,382 @@ import com.example.util.Formatters
 fun ModelsScreen(
     uiState: MainUiState,
     onFilterChange: (ModelFilter) -> Unit,
+    onSortChange: (ModelSort) -> Unit,
+    onTagClick: (String?) -> Unit,
+    onTimePeriodChange: (TimePeriod) -> Unit,
     onUpdateSoldQuantity: (PrintRecordEntity, Int) -> Unit,
     onUpdateSalePrice: (PrintRecordEntity, Double?) -> Unit,
     onEditRecordClick: (PrintRecordEntity) -> Unit,
+    onAddPrintClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val models = uiState.filteredModels
     val settings = uiState.settings
+    val warehouse = uiState.warehouseItems
+    val availableTags = uiState.availableTags
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 760.dp)
-                .testTag("models_list"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            item(key = "header") {
-                Column(modifier = Modifier.padding(top = 4.dp)) {
-                    Text(
-                        text = stringResource(R.string.screen_models_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = stringResource(R.string.screen_models_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 760.dp)
+                    .testTag("models_list"),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp,
+                    bottom = 88.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "header") {
+                    Column(modifier = Modifier.padding(top = 4.dp)) {
+                        Text(
+                            text = stringResource(R.string.screen_models_title),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = stringResource(R.string.screen_models_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // Period filter synced with Finance
+                item(key = "period_tabs") {
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("models_period_tabs"),
+                    ) {
+                        val periods = TimePeriod.entries
+                        periods.forEachIndexed { index, period ->
+                            SegmentedButton(
+                                selected = uiState.timePeriod == period,
+                                onClick = { onTimePeriodChange(period) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = periods.size,
+                                ),
+                                icon = {},
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("models_period_${period.name.lowercase()}"),
+                            ) {
+                                Text(
+                                    text = stringResource(period.labelRes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "stats_dashboard") {
+                    StatsHeroCard(
+                        stats = uiState.periodStats,
+                        settings = settings,
                     )
                 }
-            }
 
-            item(key = "stats_dashboard") {
-                StatsHeroCard(
-                    stats = uiState.stats,
-                    settings = settings,
-                )
-            }
+                if (warehouse.isNotEmpty()) {
+                    item(key = "warehouse_summary") {
+                        WarehouseSummaryCard(items = warehouse)
+                    }
+                }
 
-            item(key = "filter_tabs") {
-                val modelRecords = uiState.modelRecords
-                val allCount = modelRecords.size
-                val unsoldCount = modelRecords.count { !it.isPersonal && it.remainingQuantity > 0 }
-                val soldCount = modelRecords.count { !it.isPersonal && it.hasAnySold }
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("model_filter_tabs"),
-                ) {
-                    val options = listOf(
-                        Triple(
-                            ModelFilter.ALL,
-                            "${stringResource(R.string.filter_all)} ($allCount)",
-                            "filter_all_tab",
-                        ),
-                        Triple(
-                            ModelFilter.UNSOLD,
-                            "${stringResource(R.string.filter_unsold)} ($unsoldCount)",
-                            "filter_unsold_tab",
-                        ),
-                        Triple(
-                            ModelFilter.SOLD,
-                            "${stringResource(R.string.filter_sold)} ($soldCount)",
-                            "filter_sold_tab",
-                        ),
-                    )
-                    options.forEachIndexed { index, (filter, label, tag) ->
-                        SegmentedButton(
-                            selected = uiState.modelFilter == filter,
-                            onClick = { onFilterChange(filter) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = options.size,
+                item(key = "filter_tabs") {
+                    val modelRecords = uiState.modelRecords
+                    val allCount = modelRecords.size
+                    val unsoldCount = modelRecords.count { !it.isPersonal && !it.isFailed && it.remainingQuantity > 0 }
+                    val soldCount = modelRecords.count { !it.isPersonal && !it.isFailed && it.hasAnySold }
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("model_filter_tabs"),
+                    ) {
+                        val options = listOf(
+                            Triple(
+                                ModelFilter.ALL,
+                                "${stringResource(R.string.filter_all)} ($allCount)",
+                                "filter_all_tab",
                             ),
-                            icon = {},
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(tag),
-                        ) {
-                            Text(
-                                text = label,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall,
+                            Triple(
+                                ModelFilter.UNSOLD,
+                                "${stringResource(R.string.filter_unsold)} ($unsoldCount)",
+                                "filter_unsold_tab",
+                            ),
+                            Triple(
+                                ModelFilter.SOLD,
+                                "${stringResource(R.string.filter_sold)} ($soldCount)",
+                                "filter_sold_tab",
+                            ),
+                        )
+                        options.forEachIndexed { index, (filter, label, tag) ->
+                            SegmentedButton(
+                                selected = uiState.modelFilter == filter,
+                                onClick = { onFilterChange(filter) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = options.size,
+                                ),
+                                icon = {},
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag(tag),
+                            ) {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Sort chips
+                item(key = "sort_chips") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("model_sort_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val sorts = listOf(
+                            ModelSort.DATE_DESC to R.string.sort_date,
+                            ModelSort.WEIGHT_DESC to R.string.sort_weight,
+                            ModelSort.COST_DESC to R.string.sort_cost,
+                            ModelSort.QTY_DESC to R.string.sort_qty,
+                        )
+                        sorts.forEach { (sort, labelRes) ->
+                            FilterChip(
+                                selected = uiState.modelSort == sort,
+                                onClick = { onSortChange(sort) },
+                                label = {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("model_sort_${sort.name.lowercase()}"),
                             )
                         }
                     }
                 }
-            }
 
-            if (models.isEmpty()) {
-                item(key = "empty_models") {
-                    EmptyModelsState(filter = uiState.modelFilter)
+                // Tag filter chips
+                if (availableTags.isNotEmpty()) {
+                    item(key = "tag_chips") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .testTag("model_tags_filter_row"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = uiState.selectedTag == null,
+                                onClick = { onTagClick(null) },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.filter_all),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                            availableTags.forEach { tag ->
+                                FilterChip(
+                                    selected = uiState.selectedTag.equals(tag, ignoreCase = true),
+                                    onClick = { onTagClick(tag) },
+                                    label = {
+                                        Text(
+                                            text = "#$tag",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("model_tag_chip_$tag"),
+                                )
+                            }
+                        }
+                    }
                 }
-            } else {
-                items(
-                    items = models,
-                    key = { it.id },
-                ) { record ->
-                    ModelSaleCard(
-                        record = record,
-                        settings = settings,
-                        onUpdateSoldQuantity = { qty -> onUpdateSoldQuantity(record, qty) },
-                        onUpdateSalePrice = { price -> onUpdateSalePrice(record, price) },
-                        onCardHeaderClick = { onEditRecordClick(record) },
+
+                if (models.isEmpty()) {
+                    item(key = "empty_models") {
+                        EmptyModelsState(filter = uiState.modelFilter)
+                    }
+                } else {
+                    items(
+                        items = models,
+                        key = { it.id },
+                    ) { record ->
+                        ModelSaleCard(
+                            record = record,
+                            settings = settings,
+                            onTagClick = onTagClick,
+                            onUpdateSoldQuantity = { qty -> onUpdateSoldQuantity(record, qty) },
+                            onUpdateSalePrice = { price -> onUpdateSalePrice(record, price) },
+                            onEditClick = { onEditRecordClick(record) },
+                        )
+                    }
+                }
+            }
+        }
+
+        FloatingActionButton(
+            onClick = onAddPrintClick,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+                .testTag("models_fab_add"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = stringResource(R.string.action_add_fab),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WarehouseSummaryCard(items: List<WarehouseItem>) {
+    var expanded by remember { mutableStateOf(false) }
+    val totalInStock = items.sumOf { it.inStock }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("warehouse_summary_card"),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Inventory2,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.warehouse_summary_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = Formatters.formatUnitCount(totalInStock),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            item(key = "bottom_spacer") {
-                Spacer(Modifier.height(16.dp))
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    items.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.modelName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.warehouse_item_detail,
+                                        item.inStock,
+                                        item.totalAdded,
+                                        item.totalSold,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = "${item.inStock} шт.",
+                                style = MetricNumberStyle.copy(fontSize = 14.sp),
+                                color = if (item.inStock > 0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -222,7 +496,7 @@ private fun StatsHeroCard(
         colors = listOf(workshopColors.heroStart, workshopColors.heroEnd),
     )
     val heroText = Color(0xFFF7F5F2)
-    val heroMuted = Color(0xFFB8BFC7)
+    val heroMuted = Color(0xFFB8C4BC)
 
     Box(
         modifier = Modifier
@@ -265,7 +539,7 @@ private fun StatsHeroCard(
 
                 if (stats.soldUnits > 0) {
                     val isPositive = stats.profitOnSold >= -0.004
-                    val badgeBg = if (isPositive) Color(0xFF1F4E37) else Color(0xFF5D2222)
+                    val badgeBg = if (isPositive) Color(0xFF194B33) else Color(0xFF5D2222)
                     val badgeFg = if (isPositive) Color(0xFF7BE8AB) else Color(0xFFFFB4AB)
                     Surface(
                         color = badgeBg,
@@ -296,7 +570,7 @@ private fun StatsHeroCard(
                 }
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -318,7 +592,7 @@ private fun StatsHeroCard(
                 )
                 HeroStatItem(
                     label = stringResource(R.string.stat_total_grams),
-                    value = Formatters.formatGrams(stats.totalGrams),
+                    value = Formatters.formatGrams(stats.totalGrams, settings.weightUnit),
                     textColor = heroText,
                     mutedColor = heroMuted,
                     modifier = Modifier.weight(1.2f),
@@ -367,16 +641,20 @@ private fun HeroStatItem(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelSaleCard(
     record: PrintRecordEntity,
     settings: AppSettings,
+    onTagClick: (String) -> Unit,
     onUpdateSoldQuantity: (Int) -> Unit,
     onUpdateSalePrice: (Double?) -> Unit,
-    onCardHeaderClick: () -> Unit,
+    onEditClick: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val workshopColors = SloyThemeExtras.colors
     val currency = settings.currency
+    val unit = settings.weightUnit
     val isUnprintedOrder = record.isOrder && record.totalGrams <= 0.0
     val unitCost = if (isUnprintedOrder) {
         0.0
@@ -412,8 +690,9 @@ private fun ModelSaleCard(
         border = BorderStroke(
             width = 1.dp,
             color = when {
-                record.isFullySold -> SloyThemeExtras.colors.profitText.copy(alpha = 0.5f)
-                record.hasAnySold -> MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                record.isFailed -> workshopColors.warning.copy(alpha = 0.7f)
+                record.isFullySold -> workshopColors.profitText.copy(alpha = 0.5f)
+                record.hasAnySold -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                 else -> MaterialTheme.colorScheme.outlineVariant
             },
         ),
@@ -431,9 +710,9 @@ private fun ModelSaleCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.medium)
-                    .clickable(onClick = onCardHeaderClick)
+                    .clickable(onClick = onEditClick)
                     .padding(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box {
@@ -466,11 +745,23 @@ private fun ModelSaleCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (record.isOrder) {
-                            Surface(
+                        when {
+                            record.isFailed -> Surface(
+                                color = workshopColors.warningContainer,
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.badge_failed),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = workshopColors.onWarningContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            record.isOrder -> Surface(
                                 color = MaterialTheme.colorScheme.tertiaryContainer,
                                 shape = RoundedCornerShape(6.dp),
                             ) {
@@ -481,8 +772,7 @@ private fun ModelSaleCard(
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
-                        } else if (record.isPersonal) {
-                            Surface(
+                            record.isPersonal -> Surface(
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 shape = RoundedCornerShape(6.dp),
                             ) {
@@ -502,11 +792,21 @@ private fun ModelSaleCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        IconButton(
+                            onClick = onEditClick,
+                            modifier = Modifier.testTag("edit_record_${record.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.cd_edit_record),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
 
-                    if (record.isOrder) {
+                    if (record.isOrder && isUnprintedOrder) {
                         val dueMillis = record.dueDateMillis
-                        val isOverdue = dueMillis != null && dueMillis < Formatters.todayLocalStartMillis() && !record.isFullySold
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -524,25 +824,13 @@ private fun ModelSaleCard(
                                     Icon(
                                         imageVector = Icons.Rounded.EventNote,
                                         contentDescription = null,
-                                        tint = if (isOverdue) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.tertiary
-                                        },
+                                        tint = MaterialTheme.colorScheme.tertiary,
                                         modifier = Modifier.size(14.dp),
                                     )
                                     Text(
-                                        text = if (isOverdue) {
-                                            stringResource(R.string.label_overdue, Formatters.formatShortDate(dueMillis))
-                                        } else {
-                                            stringResource(R.string.label_due_date_short, Formatters.formatShortDate(dueMillis))
-                                        },
+                                        text = stringResource(R.string.label_due_date_short, Formatters.formatShortDate(dueMillis)),
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (isOverdue) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.tertiary
-                                        },
+                                        color = MaterialTheme.colorScheme.tertiary,
                                     )
                                 }
                             }
@@ -564,9 +852,9 @@ private fun ModelSaleCard(
                                 )
                                 Text(
                                     text = if (totalQty > 1) {
-                                        "${Formatters.formatGrams(record.totalGrams)} ($totalQty шт.)"
+                                        "${Formatters.formatGrams(record.totalGrams, unit)} ($totalQty шт.)"
                                     } else {
-                                        Formatters.formatGrams(record.totalGrams)
+                                        Formatters.formatGrams(record.totalGrams, unit)
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -589,29 +877,19 @@ private fun ModelSaleCard(
                                 )
                             }
                         }
-                    }
 
-                    if (record.isOrder && (record.customerName.isNotBlank() || record.prepayment > 0.0)) {
-                        Text(
-                            text = buildString {
-                                if (record.customerName.isNotBlank()) {
-                                    append(record.customerName)
-                                }
-                                if (record.prepayment > 0.0) {
-                                    if (isNotEmpty()) append(" • ")
-                                    append(
-                                        stringResource(
-                                            R.string.label_order_prepayment_chip,
-                                            Formatters.formatMoney(record.prepayment, currency),
-                                        )
-                                    )
-                                }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (record.safeSupportGrams > 0.0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.weight_breakdown_line,
+                                    Formatters.formatGrams(record.totalGrams, unit),
+                                    Formatters.formatGrams(record.safeSupportGrams, unit),
+                                    Formatters.formatGrams(record.netGrams, unit),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
 
                     if (!isUnprintedOrder) {
@@ -624,139 +902,196 @@ private fun ModelSaleCard(
                             color = MaterialTheme.colorScheme.secondary,
                         )
                     }
+
+                    if (record.note.isNotBlank()) {
+                        Text(
+                            text = record.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    if (record.parsedTags.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            record.parsedTags.forEach { tag ->
+                                Surface(
+                                    onClick = { onTagClick(tag) },
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = RoundedCornerShape(6.dp),
+                                ) {
+                                    Text(
+                                        text = "#$tag",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
-            if (record.isPersonal) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.label_for_self_card),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            when {
+                record.isFailed -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = workshopColors.warning,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.label_failed_card),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = workshopColors.onWarningContainer,
+                        )
+                    }
                 }
-            } else if (totalQty == 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.label_sold),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (soldQty > 0) {
-                            SloyThemeExtras.colors.profitText
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                    Switch(
-                        checked = soldQty > 0,
-                        onCheckedChange = { checked ->
-                            onUpdateSoldQuantity(if (checked) 1 else 0)
-                        },
-                        modifier = Modifier.testTag("sold_switch_${record.id}"),
-                    )
+                record.isPersonal -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.label_for_self_card),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                totalQty == 1 -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.label_sold_progress, soldQty, totalQty),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (soldQty > 0) {
-                                    SloyThemeExtras.colors.profitText
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                            Text(
-                                text = stringResource(R.string.label_in_stock, record.remainingQuantity),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
+                        Text(
+                            text = stringResource(R.string.label_sold),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (soldQty > 0) {
+                                workshopColors.profitText
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                        Switch(
+                            checked = soldQty > 0,
+                            onCheckedChange = { checked ->
+                                onUpdateSoldQuantity(if (checked) 1 else 0)
+                            },
+                            modifier = Modifier.testTag("sold_switch_${record.id}"),
+                        )
+                    }
+                }
+                else -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            IconButton(
-                                onClick = { onUpdateSoldQuantity(soldQty - 1) },
-                                enabled = soldQty > 0,
-                                modifier = Modifier.testTag("sold_minus_${record.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Remove,
-                                    contentDescription = stringResource(R.string.cd_decrease_qty),
-                                )
-                            }
-                            Surface(
-                                color = if (soldQty > 0) {
-                                    SloyThemeExtras.colors.profitContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                            ) {
+                            Column {
                                 Text(
-                                    text = "$soldQty/$totalQty",
-                                    style = MetricNumberStyle.copy(fontSize = 14.sp),
+                                    text = stringResource(R.string.label_sold_progress, soldQty, totalQty),
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = if (soldQty > 0) {
-                                        SloyThemeExtras.colors.profitText
+                                        workshopColors.profitText
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.label_in_stock, record.remainingQuantity),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(
-                                onClick = { onUpdateSoldQuantity(soldQty + 1) },
-                                enabled = soldQty < totalQty,
-                                modifier = Modifier.testTag("sold_plus_${record.id}"),
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = stringResource(R.string.cd_increase_qty),
-                                )
+                                IconButton(
+                                    onClick = { onUpdateSoldQuantity(soldQty - 1) },
+                                    enabled = soldQty > 0,
+                                    modifier = Modifier.testTag("sold_minus_${record.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = stringResource(R.string.cd_decrease_qty),
+                                    )
+                                }
+                                Surface(
+                                    color = if (soldQty > 0) {
+                                        workshopColors.profitContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(
+                                        text = "$soldQty/$totalQty",
+                                        style = MetricNumberStyle.copy(fontSize = 14.sp),
+                                        color = if (soldQty > 0) {
+                                            workshopColors.profitText
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onUpdateSoldQuantity(soldQty + 1) },
+                                    enabled = soldQty < totalQty,
+                                    modifier = Modifier.testTag("sold_plus_${record.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = stringResource(R.string.cd_increase_qty),
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    if (soldQty < totalQty) {
-                        TextButton(
-                            onClick = { onUpdateSoldQuantity(totalQty) },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("sell_all_${record.id}"),
-                        ) {
-                            Text(stringResource(R.string.action_sell_all))
+                        if (soldQty < totalQty) {
+                            TextButton(
+                                onClick = { onUpdateSoldQuantity(totalQty) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("sell_all_${record.id}"),
+                            ) {
+                                Text(stringResource(R.string.action_sell_all))
+                            }
                         }
                     }
                 }
             }
 
             AnimatedVisibility(
-                visible = soldQty > 0,
+                visible = !record.isFailed && !record.isPersonal && soldQty > 0,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
@@ -770,7 +1105,9 @@ private fun ModelSaleCard(
                             priceError = true
                         } else {
                             priceError = false
-                            onUpdateSalePrice(parsed)
+                            val finalPrice = if (settings.roundPriceTo5) settings.applyPriceRounding(parsed) else parsed
+                            salePriceText = Formatters.formatInputNumber(finalPrice)
+                            onUpdateSalePrice(finalPrice)
                             focusManager.clearFocus()
                         }
                     }
@@ -798,6 +1135,8 @@ private fun ModelSaleCard(
                             isError = priceError,
                             supportingText = if (priceError) {
                                 { Text(stringResource(R.string.error_sale_price_invalid)) }
+                            } else if (settings.roundPriceTo5) {
+                                { Text(stringResource(R.string.calc_order_rounded_hint)) }
                             } else null,
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Decimal,
@@ -829,12 +1168,12 @@ private fun ModelSaleCard(
                     }
 
                     val containerColor = if (isProfitPositive) {
-                        SloyThemeExtras.colors.profitContainer
+                        workshopColors.profitContainer
                     } else {
                         MaterialTheme.colorScheme.errorContainer
                     }
                     val contentColor = if (isProfitPositive) {
-                        SloyThemeExtras.colors.profitText
+                        workshopColors.profitText
                     } else {
                         MaterialTheme.colorScheme.onErrorContainer
                     }

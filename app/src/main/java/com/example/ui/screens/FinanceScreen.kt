@@ -3,9 +3,14 @@ package com.example.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,14 +28,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Recycling
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -43,6 +53,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,11 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,18 +80,29 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppSettings
 import com.example.data.PrintRecordEntity
+import com.example.data.WasteStatus
 import com.example.ui.MainUiState
+import com.example.ui.TimePeriod
+import com.example.ui.components.MultiLineAnalyticsChart
 import com.example.ui.components.PhotoThumbnail
 import com.example.ui.theme.MetricLargeStyle
 import com.example.ui.theme.MetricNumberStyle
 import com.example.ui.theme.SloyThemeExtras
 import com.example.util.Formatters
 import com.example.util.ImportPreview
-import kotlin.math.max
+
+private enum class ExpenseDetailKey {
+    PLASTIC,
+    ELECTRICITY,
+    OTHER,
+    WASTE,
+}
 
 @Composable
 fun FinanceScreen(
     uiState: MainUiState,
+    onTimePeriodChange: (TimePeriod) -> Unit,
+    onExportPdfReport: (Uri) -> Unit,
     onExportCsvReport: (Uri) -> Unit,
     onExportZipBackup: (Uri) -> Unit,
     onParseCsvImport: (Uri, (ImportPreview?) -> Unit) -> Unit,
@@ -89,36 +111,42 @@ fun FinanceScreen(
     onEditRecordClick: (PrintRecordEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val stats = uiState.stats
+    val stats = uiState.periodStats
+    val periodRecords = uiState.periodRecords
+    val periodWeighIns = uiState.periodWeighIns
     val settings = uiState.settings
     val currency = settings.currency
+    val unit = settings.weightUnit
     var pendingImport by remember { mutableStateOf<ImportPreview?>(null) }
+    var expandedExpense by remember { mutableStateOf<ExpenseDetailKey?>(null) }
+
+    val createPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { uri ->
+        if (uri != null) onExportPdfReport(uri)
+    }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
     ) { uri ->
-        if (uri != null) {
-            onExportCsvReport(uri)
-        }
+        if (uri != null) onExportCsvReport(uri)
     }
 
     val createZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
-        if (uri != null) {
-            onExportZipBackup(uri)
-        }
+        if (uri != null) onExportZipBackup(uri)
     }
 
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            onParseCsvImport(uri) { preview ->
-                pendingImport = preview
-            }
+            onParseCsvImport(uri) { preview -> pendingImport = preview }
         }
     }
+
+    val periodLabel = stringResource(uiState.timePeriod.labelRes)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -142,7 +170,39 @@ fun FinanceScreen(
                 }
             }
 
-            // Balance Hero Card (Earned - Spent)
+            // Period filter: День / Неделя / Месяц / Всё
+            item(key = "period_tabs") {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("finance_period_tabs"),
+                ) {
+                    val periods = TimePeriod.entries
+                    periods.forEachIndexed { index, period ->
+                        SegmentedButton(
+                            selected = uiState.timePeriod == period,
+                            onClick = { onTimePeriodChange(period) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = periods.size,
+                            ),
+                            icon = {},
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("finance_period_${period.name.lowercase()}"),
+                        ) {
+                            Text(
+                                text = stringResource(period.labelRes),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Balance Hero Card
             item(key = "balance_hero") {
                 val workshopColors = SloyThemeExtras.colors
                 val heroGradient = Brush.linearGradient(
@@ -151,7 +211,7 @@ fun FinanceScreen(
                 val isPositive = stats.netBalance >= -0.004
                 val balanceColor = if (isPositive) Color(0xFF7BE8AB) else Color(0xFFFFB4AB)
                 val heroText = Color(0xFFF7F5F2)
-                val heroMuted = Color(0xFFB8BFC7)
+                val heroMuted = Color(0xFFB8C4BC)
 
                 Box(
                     modifier = Modifier
@@ -164,7 +224,7 @@ fun FinanceScreen(
                         modifier = Modifier
                             .width(5.dp)
                             .matchParentSize()
-                            .background(if (isPositive) Color(0xFF5AD18E) else workshopColors.heroAccent)
+                            .background(if (isPositive) workshopColors.heroAccent else workshopColors.warning)
                             .align(Alignment.CenterStart),
                     )
                     Column(
@@ -214,7 +274,7 @@ fun FinanceScreen(
                             }
                         }
 
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -262,7 +322,171 @@ fun FinanceScreen(
                 }
             }
 
-            // Export CSV Report Card
+            // 7-Line Interactive Analytics Chart
+            item(key = "analytics_chart_7") {
+                MultiLineAnalyticsChart(
+                    records = periodRecords,
+                    weighIns = periodWeighIns,
+                    settings = settings,
+                )
+            }
+
+            // Expense & Profit Breakdown Card with tappable tooltip rows
+            item(key = "breakdown") {
+                val isRecycled = stats.latestWasteStatus == WasteStatus.RECYCLING
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.finance_expenses_breakdown),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.finance_tooltip_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        ExpandableFinanceLineRow(
+                            icon = Icons.Rounded.Layers,
+                            label = stringResource(
+                                R.string.finance_plastic_spent,
+                                Formatters.formatGrams(stats.totalGrams, unit),
+                            ),
+                            value = Formatters.formatMoney(stats.totalPlasticSpent, currency),
+                            expanded = expandedExpense == ExpenseDetailKey.PLASTIC,
+                            detailText = "${Formatters.formatGrams(stats.totalGrams, unit)} × ${Formatters.formatMoney(settings.pricePerKg, currency)}/кг = ${Formatters.formatMoney(stats.totalPlasticSpent, currency)}",
+                            onClick = {
+                                expandedExpense = if (expandedExpense == ExpenseDetailKey.PLASTIC) null else ExpenseDetailKey.PLASTIC
+                            },
+                            testTag = "expense_row_plastic",
+                        )
+
+                        ExpandableFinanceLineRow(
+                            icon = Icons.Rounded.Bolt,
+                            label = stringResource(
+                                R.string.finance_electricity_spent,
+                                stats.totalUnits,
+                                Formatters.formatMoney(settings.overheadPerUnit, currency),
+                            ),
+                            value = Formatters.formatMoney(stats.totalElectricitySpent, currency),
+                            expanded = expandedExpense == ExpenseDetailKey.ELECTRICITY,
+                            detailText = "${stats.totalUnits} шт. × ${Formatters.formatMoney(settings.overheadPerUnit, currency)} = ${Formatters.formatMoney(stats.totalElectricitySpent, currency)}",
+                            onClick = {
+                                expandedExpense = if (expandedExpense == ExpenseDetailKey.ELECTRICITY) null else ExpenseDetailKey.ELECTRICITY
+                            },
+                            testTag = "expense_row_electricity",
+                        )
+
+                        ExpandableFinanceLineRow(
+                            icon = Icons.Rounded.Science,
+                            label = stringResource(
+                                R.string.finance_other_spent,
+                                stats.totalUnits,
+                                Formatters.formatMoney(settings.otherExpensePerUnit, currency),
+                            ),
+                            value = Formatters.formatMoney(stats.totalOtherSpent, currency),
+                            expanded = expandedExpense == ExpenseDetailKey.OTHER,
+                            detailText = "${stats.totalUnits} шт. × ${Formatters.formatMoney(settings.otherExpensePerUnit, currency)} (клей/спирт) = ${Formatters.formatMoney(stats.totalOtherSpent, currency)}",
+                            onClick = {
+                                expandedExpense = if (expandedExpense == ExpenseDetailKey.OTHER) null else ExpenseDetailKey.OTHER
+                            },
+                            testTag = "expense_row_other",
+                        )
+
+                        val effectiveWasteGrams = if (isRecycled && stats.latestWasteAfterRecycleGrams > 0.0) {
+                            stats.latestWasteAfterRecycleGrams
+                        } else {
+                            stats.latestWasteGrams
+                        }
+                        val wasteBaseLabel = stringResource(
+                            R.string.finance_waste_latest,
+                            Formatters.formatGrams(effectiveWasteGrams, unit),
+                            Formatters.formatGrams(settings.wasteBinTareGrams, unit),
+                        )
+                        val recycledRateText = Formatters.formatMoney(settings.recycledPricePerGram, currency)
+                        val wasteLabel = if (isRecycled && effectiveWasteGrams > 0.0) {
+                            "$wasteBaseLabel • ${stringResource(R.string.finance_waste_recycled_tag, recycledRateText)}"
+                        } else {
+                            wasteBaseLabel
+                        }
+                        val wasteDetail = if (isRecycled) {
+                            if (stats.latestWasteAfterRecycleGrams > 0.0) {
+                                val loss = (stats.latestWasteGrams - stats.latestWasteAfterRecycleGrams).coerceAtLeast(0.0)
+                                "До переработки: ${Formatters.formatGrams(stats.latestWasteGrams, unit)} • после переработки: ${Formatters.formatGrams(stats.latestWasteAfterRecycleGrams, unit)} (потери ${Formatters.formatGrams(loss, unit)}). ${Formatters.formatGrams(stats.latestWasteAfterRecycleGrams, unit)} × $recycledRateText/г = ${Formatters.formatMoney(stats.latestWasteCost, currency)}."
+                            } else {
+                                "Отходы в переработку (${Formatters.formatGrams(stats.latestWasteGrams, unit)}) × $recycledRateText/г = ${Formatters.formatMoney(stats.latestWasteCost, currency)}."
+                            }
+                        } else {
+                            "Чистые отходы (${Formatters.formatGrams(stats.latestWasteGrams, unit)}) × ${Formatters.formatMoney(settings.pricePerKg, currency)}/кг = ${Formatters.formatMoney(stats.latestWasteCost, currency)}."
+                        }
+                        ExpandableFinanceLineRow(
+                            icon = if (isRecycled) Icons.Rounded.Recycling else Icons.Rounded.DeleteSweep,
+                            label = wasteLabel,
+                            value = Formatters.formatMoney(stats.latestWasteCost, currency),
+                            valueColor = when {
+                                stats.latestWasteCost <= 0.0 -> MaterialTheme.colorScheme.onSurface
+                                isRecycled -> SloyThemeExtras.colors.profitText
+                                else -> MaterialTheme.colorScheme.error
+                            },
+                            expanded = expandedExpense == ExpenseDetailKey.WASTE,
+                            detailText = wasteDetail,
+                            onClick = {
+                                expandedExpense = if (expandedExpense == ExpenseDetailKey.WASTE) null else ExpenseDetailKey.WASTE
+                            },
+                            testTag = "expense_row_waste",
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        FinanceLineRow(
+                            icon = Icons.Rounded.TrendingDown,
+                            label = stringResource(R.string.finance_total_spent_row),
+                            value = Formatters.formatMoney(stats.totalSpent, currency),
+                            valueColor = MaterialTheme.colorScheme.onSurface,
+                            emphasized = true,
+                        )
+                        FinanceLineRow(
+                            icon = Icons.Rounded.AccountBalanceWallet,
+                            label = stringResource(R.string.finance_sold_cost),
+                            value = Formatters.formatMoney(stats.soldCostBasis, currency),
+                        )
+                        FinanceLineRow(
+                            icon = Icons.Rounded.TrendingUp,
+                            label = stringResource(R.string.finance_sold_profit),
+                            value = Formatters.formatMoney(
+                                stats.profitOnSold,
+                                currency,
+                                showPlus = true,
+                            ),
+                            valueColor = if (stats.profitOnSold >= -0.004) {
+                                SloyThemeExtras.colors.profitText
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                            emphasized = true,
+                        )
+                        FinanceLineRow(
+                            icon = Icons.Rounded.Inventory2,
+                            label = stringResource(R.string.finance_stock_value),
+                            value = Formatters.formatMoney(stats.stockValueCost, currency),
+                        )
+                    }
+                }
+            }
+
+            // Export PDF / ZIP / CSV & Import Card
             item(key = "export_card") {
                 Card(
                     shape = MaterialTheme.shapes.large,
@@ -298,7 +522,28 @@ fun FinanceScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+
                         Button(
+                            onClick = {
+                                val fileName = "sloy_report_${Formatters.formatFileDate(System.currentTimeMillis())}.pdf"
+                                createPdfLauncher.launch(fileName)
+                            },
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("finance_export_pdf_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureAsPdf,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.finance_export_pdf_button, periodLabel))
+                        }
+
+                        OutlinedButton(
                             onClick = {
                                 val fileName = "sloy_backup_${Formatters.formatFileDate(System.currentTimeMillis())}.zip"
                                 createZipLauncher.launch(fileName)
@@ -371,105 +616,7 @@ fun FinanceScreen(
                 }
             }
 
-            // Visual Comparison Bar Chart Card
-            item(key = "comparison_chart") {
-                EarnedVsSpentChartCard(
-                    earned = stats.totalEarned,
-                    spent = stats.totalSpent,
-                    settings = settings,
-                )
-            }
-
-            // Expense & Profit Breakdown Card
-            item(key = "breakdown") {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.finance_expenses_breakdown),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        FinanceLineRow(
-                            icon = Icons.Rounded.Layers,
-                            label = stringResource(
-                                R.string.finance_plastic_spent,
-                                Formatters.formatGrams(stats.totalGrams),
-                            ),
-                            value = Formatters.formatMoney(stats.totalPlasticSpent, currency),
-                        )
-                        FinanceLineRow(
-                            icon = Icons.Rounded.Bolt,
-                            label = stringResource(
-                                R.string.finance_electricity_spent,
-                                stats.totalUnits,
-                                Formatters.formatMoney(settings.overheadPerUnit, currency),
-                            ),
-                            value = Formatters.formatMoney(stats.totalElectricitySpent, currency),
-                        )
-                        FinanceLineRow(
-                            icon = Icons.Rounded.DeleteSweep,
-                            label = stringResource(
-                                R.string.finance_waste_latest,
-                                Formatters.formatGrams(stats.latestWasteGrams),
-                                Formatters.formatGrams(settings.wasteBinTareGrams),
-                            ),
-                            value = Formatters.formatMoney(stats.latestWasteCost, currency),
-                            valueColor = if (stats.latestWasteCost > 0.0) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                        )
-                        FinanceLineRow(
-                            icon = Icons.Rounded.TrendingDown,
-                            label = stringResource(R.string.finance_total_spent_row),
-                            value = Formatters.formatMoney(stats.totalSpent, currency),
-                            valueColor = MaterialTheme.colorScheme.onSurface,
-                            emphasized = true,
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        FinanceLineRow(
-                            icon = Icons.Rounded.AccountBalanceWallet,
-                            label = stringResource(R.string.finance_sold_cost),
-                            value = Formatters.formatMoney(stats.soldCostBasis, currency),
-                        )
-                        FinanceLineRow(
-                            icon = Icons.Rounded.TrendingUp,
-                            label = stringResource(R.string.finance_sold_profit),
-                            value = Formatters.formatMoney(
-                                stats.profitOnSold,
-                                currency,
-                                showPlus = true,
-                            ),
-                            valueColor = if (stats.profitOnSold >= -0.004) {
-                                SloyThemeExtras.colors.profitText
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            },
-                            emphasized = true,
-                        )
-                        FinanceLineRow(
-                            icon = Icons.Rounded.Inventory2,
-                            label = stringResource(R.string.finance_stock_value),
-                            value = Formatters.formatMoney(stats.stockValueCost, currency),
-                        )
-                    }
-                }
-            }
-
-            // Operations list by model batch
+            // Operations list by model batch for selected period
             item(key = "ops_header") {
                 Text(
                     text = stringResource(R.string.finance_operations_title),
@@ -479,7 +626,7 @@ fun FinanceScreen(
                 )
             }
 
-            if (uiState.records.isEmpty()) {
+            if (periodRecords.isEmpty()) {
                 item(key = "empty_ops") {
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -512,7 +659,7 @@ fun FinanceScreen(
                 }
             } else {
                 items(
-                    items = uiState.records,
+                    items = periodRecords,
                     key = { it.id },
                 ) { record ->
                     FinanceBatchRowCard(
@@ -562,12 +709,18 @@ fun FinanceScreen(
                         Text(
                             text = stringResource(R.string.dialog_import_no_photos_note),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.tertiary,
+                            color = SloyThemeExtras.colors.warning,
                         )
                     }
                     if (preview.weighIns.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.dialog_import_weigh_ins, preview.weighIns.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    if (preview.customers.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.dialog_import_customers, preview.customers.size),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -625,98 +778,78 @@ fun FinanceScreen(
 }
 
 @Composable
-private fun EarnedVsSpentChartCard(
-    earned: Double,
-    spent: Double,
-    settings: AppSettings,
-) {
-    val maxVal = max(max(earned, spent), 1.0)
-    val earnedFraction = (earned / maxVal).toFloat().coerceIn(0f, 1f)
-    val spentFraction = (spent / maxVal).toFloat().coerceIn(0f, 1f)
-    val profitColor = SloyThemeExtras.colors.profitText
-    val spentColor = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.finance_comparison_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            ChartBarRow(
-                label = stringResource(R.string.finance_earned_label),
-                valueText = Formatters.formatMoney(earned, settings.currency),
-                fraction = earnedFraction,
-                barColor = profitColor,
-                trackColor = trackColor,
-            )
-            ChartBarRow(
-                label = stringResource(R.string.finance_spent_label),
-                valueText = Formatters.formatMoney(spent, settings.currency),
-                fraction = spentFraction,
-                barColor = spentColor,
-                trackColor = trackColor,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChartBarRow(
+private fun ExpandableFinanceLineRow(
+    icon: ImageVector,
     label: String,
-    valueText: String,
-    fraction: Float,
-    barColor: Color,
-    trackColor: Color,
+    value: String,
+    detailText: String,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = valueText,
-                style = MetricNumberStyle.copy(fontSize = 14.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(14.dp),
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 6.dp)
+                .testTag(testTag),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val radius = CornerRadius(size.height / 2f, size.height / 2f)
-            drawRoundRect(
-                color = trackColor,
-                topLeft = Offset.Zero,
-                size = size,
-                cornerRadius = radius,
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = stringResource(R.string.cd_info),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = value,
+                style = MetricNumberStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                color = valueColor,
             )
-            if (fraction > 0f) {
-                drawRoundRect(
-                    color = barColor,
-                    topLeft = Offset.Zero,
-                    size = Size(width = (size.width * fraction).coerceAtLeast(size.height), height = size.height),
-                    cornerRadius = radius,
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+            ) {
+                Text(
+                    text = detailText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
         }
@@ -725,14 +858,16 @@ private fun ChartBarRow(
 
 @Composable
 private fun FinanceLineRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     value: String,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
     emphasized: Boolean = false,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -781,6 +916,7 @@ private fun FinanceBatchRowCard(
     settings: AppSettings,
     onClick: () -> Unit,
 ) {
+    val workshopColors = SloyThemeExtras.colors
     val currency = settings.currency
     val isUnprintedOrder = record.isOrder && record.totalGrams <= 0.0
     val batchCost = if (isUnprintedOrder) 0.0 else settings.batchCost(record.totalGrams, record.safeQuantity)
@@ -792,7 +928,14 @@ private fun FinanceBatchRowCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (record.isFailed) {
+                workshopColors.warning.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -861,6 +1004,7 @@ private fun FinanceBatchRowCard(
 
                 Text(
                     text = when {
+                        record.isFailed -> stringResource(R.string.finance_op_failed)
                         record.isPersonal -> stringResource(R.string.finance_op_personal)
                         record.hasAnySold -> stringResource(
                             R.string.finance_op_income,
@@ -871,8 +1015,9 @@ private fun FinanceBatchRowCard(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
+                        record.isFailed -> workshopColors.warning
                         record.isPersonal -> MaterialTheme.colorScheme.secondary
-                        record.hasAnySold -> SloyThemeExtras.colors.profitText
+                        record.hasAnySold -> workshopColors.profitText
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )

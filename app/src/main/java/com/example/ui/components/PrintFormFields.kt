@@ -32,13 +32,18 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -54,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -72,12 +78,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AppSettings
+import com.example.data.CustomerEntity
+import com.example.data.OrderStatus
 import com.example.ui.PrintFormState
+import com.example.ui.theme.MetricLargeStyle
 import com.example.ui.theme.MetricNumberStyle
+import com.example.ui.theme.SloyThemeExtras
 import com.example.util.Formatters
 import java.io.File
 import java.util.Calendar
@@ -103,176 +116,114 @@ fun PrintFormFields(
     onSaveClick: () -> Unit,
     saveButtonText: String,
     modifier: Modifier = Modifier,
+    customers: List<CustomerEntity> = emptyList(),
     testTagPrefix: String = "add",
     secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var activeDatePicker by remember { mutableStateOf(ActiveDatePicker.NONE) }
+    val workshopColors = SloyThemeExtras.colors
 
     val totalBatchGrams = Formatters.parseDecimalInput(form.gramsText)?.takeIf { it > 0.0 }
+    val supportGrams = (Formatters.parseDecimalInput(form.supportGramsText) ?: 0.0)
+        .coerceIn(0.0, totalBatchGrams ?: 0.0)
+    val netModelGrams = totalBatchGrams?.let { (it - supportGrams).coerceAtLeast(0.0) }
     val safeQty = form.quantity.coerceAtLeast(1)
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // «На заказ» mode toggle
+        // 1. Wireframe top bar: 3 equal divided boxes — [☐ Заказ] | [☐ Себе] | [☐ Брак]
         Surface(
-            color = if (form.isOrder) {
-                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (form.isOrder) {
-                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant
-                },
-            ),
-            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shape = MaterialTheme.shapes.large,
+            border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("${testTagPrefix}_mode_selector_bar"),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .height(82.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.EventNote,
-                        contentDescription = null,
-                        tint = if (form.isOrder) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.toggle_on_order),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (form.isOrder) {
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                        )
-                        Text(
-                            text = stringResource(R.string.toggle_on_order_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (form.isOrder) {
-                                MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                }
-                Switch(
+                ModeCheckboxCell(
                     checked = form.isOrder,
-                    onCheckedChange = { checked ->
+                    label = stringResource(R.string.label_order_short),
+                    activeContainer = MaterialTheme.colorScheme.primaryContainer,
+                    activeContent = MaterialTheme.colorScheme.onPrimaryContainer,
+                    checkboxColor = MaterialTheme.colorScheme.primary,
+                    onToggle = {
+                        val next = !form.isOrder
                         onFormChange(
                             form.copy(
-                                isOrder = checked,
+                                isOrder = next,
+                                isPersonal = if (next) false else form.isPersonal,
+                                isFailed = if (next) false else form.isFailed,
                                 gramsErrorRes = null,
                                 photoErrorRes = null,
                             )
                         )
                     },
-                    modifier = Modifier.testTag("${testTagPrefix}_order_switch"),
+                    cellTestTag = "${testTagPrefix}_order_cell",
+                    checkboxTestTag = "${testTagPrefix}_order_switch",
+                    modifier = Modifier.weight(1f),
+                )
+                VerticalDivider(
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                    thickness = 1.dp,
+                )
+                ModeCheckboxCell(
+                    checked = form.isPersonal && !form.isOrder,
+                    label = stringResource(R.string.label_for_self_short),
+                    activeContainer = MaterialTheme.colorScheme.secondaryContainer,
+                    activeContent = MaterialTheme.colorScheme.onSecondaryContainer,
+                    checkboxColor = MaterialTheme.colorScheme.secondary,
+                    onToggle = {
+                        val next = !(form.isPersonal && !form.isOrder)
+                        onFormChange(
+                            form.copy(
+                                isOrder = if (next) false else form.isOrder,
+                                isPersonal = next,
+                                isFailed = if (next) false else form.isFailed,
+                            )
+                        )
+                    },
+                    cellTestTag = "${testTagPrefix}_personal_checkbox_row",
+                    checkboxTestTag = "${testTagPrefix}_personal_checkbox",
+                    modifier = Modifier.weight(1f),
+                )
+                VerticalDivider(
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                    thickness = 1.dp,
+                )
+                ModeCheckboxCell(
+                    checked = form.isFailed && !form.isOrder,
+                    label = stringResource(R.string.label_failed_short),
+                    activeContainer = workshopColors.warningContainer,
+                    activeContent = workshopColors.onWarningContainer,
+                    checkboxColor = workshopColors.warning,
+                    checkmarkColor = workshopColors.onWarning,
+                    onToggle = {
+                        val next = !(form.isFailed && !form.isOrder)
+                        onFormChange(
+                            form.copy(
+                                isOrder = if (next) false else form.isOrder,
+                                isPersonal = if (next) false else form.isPersonal,
+                                isFailed = next,
+                            )
+                        )
+                    },
+                    cellTestTag = "${testTagPrefix}_failed_checkbox_row",
+                    checkboxTestTag = "${testTagPrefix}_failed_checkbox",
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
 
-        if (!form.isOrder) {
-            // Always PLA indicator badge
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(50),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Layers,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Text(
-                        text = "${stringResource(R.string.label_filament_always_pla)} • ${Formatters.formatMoney(settings.pricePerKg, settings.currency)}/кг",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
-
-            // «Для себя» checkbox row
-            Surface(
-                onClick = { onFormChange(form.copy(isPersonal = !form.isPersonal)) },
-                color = if (form.isPersonal) {
-                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (form.isPersonal) {
-                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    },
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("${testTagPrefix}_personal_checkbox_row"),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = form.isPersonal,
-                        onCheckedChange = { checked ->
-                            onFormChange(form.copy(isPersonal = checked))
-                        },
-                        modifier = Modifier.testTag("${testTagPrefix}_personal_checkbox"),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.label_for_self),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.label_for_self_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Name (always visible)
+        // 2. Wireframe full-width «Название модели» box
         OutlinedTextField(
             value = form.modelName,
             onValueChange = { value ->
@@ -293,7 +244,7 @@ fun PrintFormFields(
             },
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
-                imeAction = if (form.isOrder) ImeAction.Done else ImeAction.Next,
+                imeAction = ImeAction.Next,
             ),
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier
@@ -301,8 +252,114 @@ fun PrintFormFields(
                 .testTag("${testTagPrefix}_name_input"),
         )
 
+        // 3. Wireframe two-column row: [Вес / Предоплата] | [Количество: n + −]
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (form.isOrder) {
+                OutlinedTextField(
+                    value = form.prepaymentText,
+                    onValueChange = { raw ->
+                        val filtered = raw.filter { it.isDigit() || it == '.' || it == ',' }
+                        onFormChange(form.copy(prepaymentText = filtered, prepaymentErrorRes = null))
+                    },
+                    label = { Text(stringResource(R.string.label_prepayment)) },
+                    placeholder = { Text(stringResource(R.string.hint_prepayment)) },
+                    suffix = { Text(settings.currency.symbol) },
+                    singleLine = true,
+                    textStyle = MetricNumberStyle.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
+                    isError = form.prepaymentErrorRes != null,
+                    supportingText = form.prepaymentErrorRes?.let { errRes ->
+                        { Text(stringResource(errRes)) }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next,
+                    ),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .heightIn(min = 76.dp)
+                        .testTag("${testTagPrefix}_prepayment_input"),
+                )
+            } else {
+                OutlinedTextField(
+                    value = form.gramsText,
+                    onValueChange = { value ->
+                        val filtered = value.filter { it.isDigit() || it == '.' || it == ',' }
+                        onFormChange(form.copy(gramsText = filtered, gramsErrorRes = null))
+                    },
+                    label = { Text(stringResource(R.string.label_weight_short)) },
+                    placeholder = { Text("0") },
+                    suffix = { Text("г") },
+                    singleLine = true,
+                    textStyle = MetricNumberStyle.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
+                    isError = form.gramsErrorRes != null,
+                    supportingText = form.gramsErrorRes?.let { errRes ->
+                        { Text(stringResource(errRes)) }
+                    } ?: totalBatchGrams?.takeIf { safeQty > 1 }?.let { g ->
+                        {
+                            Text(
+                                stringResource(
+                                    R.string.calc_grams_per_unit_hint,
+                                    Formatters.formatGrams(g / safeQty, settings.weightUnit),
+                                )
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next,
+                    ),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .heightIn(min = 76.dp)
+                        .testTag("${testTagPrefix}_grams_input"),
+                )
+            }
+
+            InlineQuantityBox(
+                label = stringResource(R.string.label_quantity_short),
+                safeQty = safeQty,
+                onQuantityChange = { onFormChange(form.copy(quantity = it)) },
+                testTagPrefix = testTagPrefix,
+                modifier = Modifier
+                    .weight(1.1f)
+                    .padding(top = 6.dp),
+            )
+        }
+
+        // 4. Wireframe prominent full-width «Дата изготовления» / «До какого числа» box
+        DateSelectorCard(
+            label = stringResource(
+                if (form.isOrder) R.string.label_due_date else R.string.label_print_date
+            ),
+            dateMillis = if (form.isOrder) form.dueDateMillis else form.printDateMillis,
+            onClick = {
+                activeDatePicker = if (form.isOrder) {
+                    ActiveDatePicker.DUE_DATE
+                } else {
+                    ActiveDatePicker.PRINT_DATE
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(
+                    if (form.isOrder) "${testTagPrefix}_due_date_button" else "${testTagPrefix}_date_button"
+                ),
+        )
+
+        // Subtle helper divider separating core wireframe fields from optional details
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+
         if (form.isOrder) {
-            // Order mode: name, customer, quantity, deadline date, prepayment
+            // Customer name + quick directory chips
             OutlinedTextField(
                 value = form.customerName,
                 onValueChange = { value ->
@@ -328,59 +385,99 @@ fun PrintFormFields(
                     .testTag("${testTagPrefix}_customer_input"),
             )
 
-            BatchQuantityCard(
-                label = stringResource(R.string.label_quantity_order),
-                safeQty = safeQty,
-                onQuantityChange = { onFormChange(form.copy(quantity = it)) },
-                testTagPrefix = testTagPrefix,
+            if (customers.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    customers.take(10).forEach { customer ->
+                        FilterChip(
+                            selected = form.customerName.trim().equals(customer.name.trim(), ignoreCase = true),
+                            onClick = { onFormChange(form.copy(customerName = customer.name)) },
+                            label = { Text(customer.name) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+            }
+
+            // Order status chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    OrderStatus.QUEUED to R.string.order_status_queued,
+                    OrderStatus.PRINTING to R.string.order_status_printing,
+                    OrderStatus.READY to R.string.order_status_ready,
+                    OrderStatus.COMPLETED to R.string.order_status_completed,
+                ).forEach { (status, labelRes) ->
+                    FilterChip(
+                        selected = form.orderStatus == status,
+                        onClick = { onFormChange(form.copy(orderStatus = status)) },
+                        label = { Text(stringResource(labelRes)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                }
+            }
+
+            // Optional agreed total order price -> shows live remaining debt
+            val parsedAgreed = Formatters.parseDecimalInput(form.agreedPriceText)?.coerceAtLeast(0.0) ?: 0.0
+            val parsedPrep = Formatters.parseDecimalInput(form.prepaymentText)?.coerceAtLeast(0.0) ?: 0.0
+            val previewDebt = if (parsedAgreed > 0.0) (parsedAgreed - parsedPrep).coerceAtLeast(0.0) else null
+
+            OutlinedTextField(
+                value = form.agreedPriceText,
+                onValueChange = { raw ->
+                    val filtered = raw.filter { it.isDigit() || it == '.' || it == ',' }
+                    onFormChange(form.copy(agreedPriceText = filtered))
+                },
+                label = { Text(stringResource(R.string.label_agreed_price)) },
+                placeholder = { Text(stringResource(R.string.hint_agreed_price)) },
+                suffix = { Text(settings.currency.symbol) },
+                singleLine = true,
+                supportingText = previewDebt?.let { debt ->
+                    {
+                        Text(
+                            stringResource(
+                                R.string.label_order_debt_chip,
+                                Formatters.formatMoney(debt, settings.currency),
+                            )
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Next,
+                ),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${testTagPrefix}_agreed_price_input"),
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                OutlinedTextField(
-                    value = form.prepaymentText,
-                    onValueChange = { raw ->
-                        val filtered = raw.filter { it.isDigit() || it == '.' || it == ',' }
-                        onFormChange(form.copy(prepaymentText = filtered, prepaymentErrorRes = null))
-                    },
-                    label = { Text(stringResource(R.string.label_prepayment)) },
-                    placeholder = { Text(stringResource(R.string.hint_prepayment)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Payments,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    suffix = { Text(settings.currency.symbol) },
-                    singleLine = true,
-                    isError = form.prepaymentErrorRes != null,
-                    supportingText = form.prepaymentErrorRes?.let { errRes ->
-                        { Text(stringResource(errRes)) }
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Decimal,
-                        imeAction = ImeAction.Done,
-                    ),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("${testTagPrefix}_prepayment_input"),
-                )
-
-                DateSelectorCard(
-                    label = stringResource(R.string.label_due_date),
-                    dateMillis = form.dueDateMillis,
-                    onClick = { activeDatePicker = ActiveDatePicker.DUE_DATE },
-                    modifier = Modifier
-                        .weight(0.9f)
-                        .padding(top = 8.dp)
-                        .testTag("${testTagPrefix}_due_date_button"),
-                )
-            }
+            OutlinedTextField(
+                value = form.note,
+                onValueChange = { onFormChange(form.copy(note = it)) },
+                label = { Text(stringResource(R.string.label_note)) },
+                placeholder = { Text(stringResource(R.string.hint_note)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Notes,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                maxLines = 3,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${testTagPrefix}_note_input"),
+            )
         } else {
             // Photo block
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -560,81 +657,91 @@ fun PrintFormFields(
                 )
             }
 
-            // Batch quantity selector
-            BatchQuantityCard(
-                label = stringResource(R.string.label_quantity),
-                safeQty = safeQty,
-                onQuantityChange = { onFormChange(form.copy(quantity = it)) },
-                testTagPrefix = testTagPrefix,
-            )
-
-            // Grams (single model or whole batch when qty > 1) + Date row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                OutlinedTextField(
-                    value = form.gramsText,
-                    onValueChange = { value ->
-                        val filtered = value.filter { it.isDigit() || it == '.' || it == ',' }
-                        onFormChange(form.copy(gramsText = filtered, gramsErrorRes = null))
-                    },
-                    label = {
+            // Supports / Brim weight field (shown below core wireframe fields)
+            OutlinedTextField(
+                value = form.supportGramsText,
+                onValueChange = { value ->
+                    val filtered = value.filter { it.isDigit() || it == '.' || it == ',' }
+                    onFormChange(form.copy(supportGramsText = filtered))
+                },
+                label = { Text(stringResource(R.string.label_support_grams)) },
+                placeholder = { Text(stringResource(R.string.hint_support_grams)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                suffix = { Text("г") },
+                singleLine = true,
+                supportingText = if (totalBatchGrams != null && netModelGrams != null) {
+                    {
                         Text(
                             stringResource(
-                                if (safeQty > 1) R.string.label_grams_batch else R.string.label_grams_single
+                                R.string.weight_breakdown_line,
+                                Formatters.formatGrams(totalBatchGrams, settings.weightUnit),
+                                Formatters.formatGrams(supportGrams, settings.weightUnit),
+                                Formatters.formatGrams(netModelGrams, settings.weightUnit),
                             )
                         )
-                    },
-                    placeholder = { Text(stringResource(R.string.hint_grams_used)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Scale,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    suffix = { Text("г") },
-                    singleLine = true,
-                    isError = form.gramsErrorRes != null,
-                    supportingText = form.gramsErrorRes?.let { errRes ->
-                        { Text(stringResource(errRes)) }
-                    } ?: totalBatchGrams?.takeIf { safeQty > 1 }?.let { g ->
-                        {
-                            Text(
-                                stringResource(
-                                    R.string.calc_grams_per_unit_hint,
-                                    Formatters.formatGrams(g / safeQty),
-                                )
-                            )
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Decimal,
-                        imeAction = ImeAction.Done,
-                    ),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("${testTagPrefix}_grams_input"),
-                )
+                    }
+                } else null,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Next,
+                ),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${testTagPrefix}_support_grams_input"),
+            )
 
-                DateSelectorCard(
-                    label = stringResource(R.string.label_print_date),
-                    dateMillis = form.printDateMillis,
-                    onClick = { activeDatePicker = ActiveDatePicker.PRINT_DATE },
-                    modifier = Modifier
-                        .weight(0.9f)
-                        .padding(top = 8.dp)
-                        .testTag("${testTagPrefix}_date_button"),
-                )
-            }
+            // Note / description
+            OutlinedTextField(
+                value = form.note,
+                onValueChange = { onFormChange(form.copy(note = it)) },
+                label = { Text(stringResource(R.string.label_note)) },
+                placeholder = { Text(stringResource(R.string.hint_note)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Notes,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                maxLines = 3,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${testTagPrefix}_note_input"),
+            )
 
-            // Cost summary: Cost = Plastic PLA + Electricity
+            // Tags
+            OutlinedTextField(
+                value = form.tagsText,
+                onValueChange = { onFormChange(form.copy(tagsText = it)) },
+                label = { Text(stringResource(R.string.label_tags)) },
+                placeholder = { Text(stringResource(R.string.hint_tags)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalOffer,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${testTagPrefix}_tags_input"),
+            )
+
+            // Cost summary: Cost = Plastic PLA + Electricity + Other expenses
             if (totalBatchGrams != null) {
                 CostSummaryCard(
                     totalBatchGrams = totalBatchGrams,
+                    supportGrams = supportGrams,
                     quantity = safeQty,
                     settings = settings,
                     testTagPrefix = testTagPrefix,
@@ -716,89 +823,126 @@ fun PrintFormFields(
 }
 
 @Composable
-private fun BatchQuantityCard(
+private fun ModeCheckboxCell(
+    checked: Boolean,
     label: String,
-    safeQty: Int,
-    onQuantityChange: (Int) -> Unit,
-    testTagPrefix: String,
+    activeContainer: androidx.compose.ui.graphics.Color,
+    activeContent: androidx.compose.ui.graphics.Color,
+    checkboxColor: androidx.compose.ui.graphics.Color,
+    checkmarkColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    onToggle: () -> Unit,
+    cellTestTag: String,
+    checkboxTestTag: String,
+    modifier: Modifier = Modifier,
 ) {
+    val resolvedCheckmark = if (checkmarkColor == androidx.compose.ui.graphics.Color.Unspecified) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        checkmarkColor
+    }
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
+        onClick = onToggle,
+        color = if (checked) activeContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = modifier
+            .height(82.dp)
+            .testTag(cellTestTag),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(vertical = 6.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = { onToggle() },
+                colors = CheckboxDefaults.colors(
+                    checkedColor = checkboxColor,
+                    checkmarkColor = resolvedCheckmark,
+                    uncheckedColor = MaterialTheme.colorScheme.outline,
+                ),
+                modifier = Modifier.testTag(checkboxTestTag),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = if (checked) activeContent else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InlineQuantityBox(
+    label: String,
+    safeQty: Int,
+    onQuantityChange: (Int) -> Unit,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier.heightIn(min = 76.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
+                    text = safeQty.toString(),
+                    style = MetricLargeStyle.copy(fontSize = 22.sp, lineHeight = 26.sp),
                     color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("${testTagPrefix}_qty_value"),
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                IconButton(
+                    onClick = { onQuantityChange((safeQty + 1).coerceAtMost(999)) },
+                    modifier = Modifier.testTag("${testTagPrefix}_qty_plus"),
                 ) {
-                    IconButton(
-                        onClick = {
-                            if (safeQty > 1) onQuantityChange(safeQty - 1)
-                        },
-                        enabled = safeQty > 1,
-                        modifier = Modifier.testTag("${testTagPrefix}_qty_minus"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Remove,
-                            contentDescription = stringResource(R.string.cd_decrease_qty),
-                        )
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Text(
-                            text = Formatters.formatUnitCount(safeQty),
-                            style = MetricNumberStyle,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                                .testTag("${testTagPrefix}_qty_value"),
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            onQuantityChange((safeQty + 1).coerceAtMost(999))
-                        },
-                        modifier = Modifier.testTag("${testTagPrefix}_qty_plus"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.cd_increase_qty),
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.cd_increase_qty),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
                 }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                QuickQuantities.forEach { qty ->
-                    FilterChip(
-                        selected = safeQty == qty,
-                        onClick = { onQuantityChange(qty) },
-                        label = { Text("$qty шт.") },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                IconButton(
+                    onClick = { if (safeQty > 1) onQuantityChange(safeQty - 1) },
+                    enabled = safeQty > 1,
+                    modifier = Modifier.testTag("${testTagPrefix}_qty_minus"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Remove,
+                        contentDescription = stringResource(R.string.cd_decrease_qty),
+                        tint = if (safeQty > 1) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        },
                     )
                 }
             }
@@ -817,35 +961,37 @@ private fun DateSelectorCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier
-            .heightIn(min = 56.dp)
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline,
-                shape = MaterialTheme.shapes.medium,
-            ),
+        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier.heightIn(min = 66.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.CalendarMonth,
                 contentDescription = stringResource(R.string.cd_open_date_picker),
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(22.dp),
             )
-            Column {
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = Formatters.formatShortDate(dateMillis),
+                    text = Formatters.formatDate(dateMillis),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -881,6 +1027,7 @@ internal fun utcToLocalMillis(utcMillis: Long): Long {
 @Composable
 private fun CostSummaryCard(
     totalBatchGrams: Double,
+    supportGrams: Double,
     quantity: Int,
     settings: AppSettings,
     testTagPrefix: String,
@@ -888,8 +1035,10 @@ private fun CostSummaryCard(
     val currency = settings.currency
     val plasticCost = settings.plasticCostForGrams(totalBatchGrams)
     val electricityCost = settings.electricityCostForQuantity(quantity)
-    val totalBatchCost = plasticCost + electricityCost
+    val otherCost = settings.otherExpenseForQuantity(quantity)
+    val totalBatchCost = plasticCost + electricityCost + otherCost
     val unitCost = totalBatchCost / quantity.coerceAtLeast(1)
+    val netGrams = (totalBatchGrams - supportGrams).coerceAtLeast(0.0)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -911,8 +1060,24 @@ private fun CostSummaryCard(
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
+            if (supportGrams > 0.0) {
+                Text(
+                    text = stringResource(
+                        R.string.cost_weight_summary,
+                        Formatters.formatGrams(totalBatchGrams, settings.weightUnit),
+                        Formatters.formatGrams(supportGrams, settings.weightUnit),
+                        Formatters.formatGrams(netGrams, settings.weightUnit),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+
             CostRow(
-                label = stringResource(R.string.cost_plastic_label, Formatters.formatGrams(totalBatchGrams)),
+                label = stringResource(
+                    R.string.cost_plastic_label,
+                    Formatters.formatGrams(totalBatchGrams, settings.weightUnit),
+                ),
                 value = Formatters.formatMoney(plasticCost, currency),
             )
             CostRow(
@@ -928,6 +1093,21 @@ private fun CostSummaryCard(
                 value = "+${Formatters.formatMoney(electricityCost, currency)}",
                 icon = Icons.Rounded.Bolt,
             )
+            if (otherCost > 0.0) {
+                CostRow(
+                    label = if (quantity > 1) {
+                        stringResource(
+                            R.string.cost_other_label,
+                            quantity,
+                            Formatters.formatMoney(settings.otherExpensePerUnit, currency),
+                        )
+                    } else {
+                        stringResource(R.string.cost_other_single)
+                    },
+                    value = "+${Formatters.formatMoney(otherCost, currency)}",
+                    icon = Icons.Rounded.Science,
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             if (quantity > 1) {
                 CostRow(
@@ -974,6 +1154,7 @@ private fun CostRow(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f),
         ) {
             if (icon != null) {
                 Icon(
@@ -997,6 +1178,7 @@ private fun CostRow(
                 },
             )
         }
+        Spacer(Modifier.width(8.dp))
         Text(
             text = value,
             style = if (emphasized) {

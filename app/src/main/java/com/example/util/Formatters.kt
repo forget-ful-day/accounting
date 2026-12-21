@@ -1,6 +1,7 @@
 package com.example.util
 
 import com.example.data.CurrencyOption
+import com.example.data.WeightUnit
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
@@ -30,8 +31,22 @@ object Formatters {
         return fmt.format(value)
     }
 
-    fun formatGrams(grams: Double): String {
-        val pattern = if (grams % 1.0 == 0.0) "#,##0" else "#,##0.##"
+    fun formatGrams(grams: Double, unit: WeightUnit = WeightUnit.GRAMS): String {
+        return when (unit) {
+            WeightUnit.GRAMS -> {
+                val pattern = if (abs(grams % 1.0) < 0.005) "#,##0" else "#,##0.##"
+                "${DecimalFormat(pattern, symbols).format(grams)} г"
+            }
+            WeightUnit.KILOGRAMS -> {
+                val kg = grams / 1000.0
+                val pattern = if (abs(kg % 1.0) < 0.0005) "#,##0" else "#,##0.###"
+                "${DecimalFormat(pattern, symbols).format(kg)} кг"
+            }
+        }
+    }
+
+    fun formatGramsExact(grams: Double): String {
+        val pattern = if (abs(grams % 1.0) < 0.005) "#,##0" else "#,##0.##"
         return "${DecimalFormat(pattern, symbols).format(grams)} г"
     }
 
@@ -66,6 +81,11 @@ object Formatters {
         return sdf.format(Date(millis))
     }
 
+    fun formatChartDay(millis: Long): String {
+        val sdf = SimpleDateFormat("dd.MM", ruLocale)
+        return sdf.format(Date(millis))
+    }
+
     fun formatFileDate(millis: Long): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         return sdf.format(Date(millis))
@@ -85,6 +105,25 @@ object Formatters {
         cal.set(Calendar.MINUTE, 0)
         cal.set(Calendar.SECOND, 0)
         cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    fun startOfDayMillis(millis: Long): Long {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    fun daysAgoStartMillis(daysAgo: Int): Long {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
         return cal.timeInMillis
     }
 

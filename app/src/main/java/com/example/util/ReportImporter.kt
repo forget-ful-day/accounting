@@ -1,26 +1,44 @@
 package com.example.util
 
+import com.example.data.CurrencyOption
+import com.example.data.CustomerEntity
+import com.example.data.OrderStatus
 import com.example.data.PrintRecordEntity
 import com.example.data.SpoolWeighInEntity
+import com.example.data.WasteStatus
+import com.example.data.WeightUnit
 import java.text.SimpleDateFormat
 import java.util.Locale
 
 data class ImportedSettings(
     val pricePerKg: Double? = null,
     val overheadPerUnit: Double? = null,
+    val otherExpensePerUnit: Double? = null,
     val spoolTareGrams: Double? = null,
     val wasteBinTareGrams: Double? = null,
+    val recycledPricePerGram: Double? = null,
+    val recycledWasteDiscountPercent: Double? = null,
+    val roundPriceTo5: Boolean? = null,
+    val currency: CurrencyOption? = null,
+    val weightUnit: WeightUnit? = null,
 ) {
     val hasAnyValue: Boolean
         get() = pricePerKg != null ||
             overheadPerUnit != null ||
+            otherExpensePerUnit != null ||
             spoolTareGrams != null ||
-            wasteBinTareGrams != null
+            wasteBinTareGrams != null ||
+            recycledPricePerGram != null ||
+            recycledWasteDiscountPercent != null ||
+            roundPriceTo5 != null ||
+            currency != null ||
+            weightUnit != null
 }
 
 data class ImportPreview(
     val records: List<PrintRecordEntity>,
     val weighIns: List<SpoolWeighInEntity>,
+    val customers: List<CustomerEntity> = emptyList(),
     val settings: ImportedSettings,
     val photoFileNames: Map<Int, String> = emptyMap(),
     val stagedPhotosCount: Int = 0,
@@ -30,7 +48,7 @@ data class ImportPreview(
     val detectedFormatLabel: String = "",
 ) {
     val isEmpty: Boolean
-        get() = records.isEmpty() && weighIns.isEmpty() && !settings.hasAnyValue
+        get() = records.isEmpty() && weighIns.isEmpty() && customers.isEmpty() && !settings.hasAnyValue
 }
 
 object ReportImporter {
@@ -45,7 +63,7 @@ object ReportImporter {
         val cleaned = rawContent.removePrefix("\uFEFF")
         val allRows = parseCsvLines(cleaned)
         if (allRows.isEmpty()) {
-            return ImportPreview(emptyList(), emptyList(), ImportedSettings())
+            return ImportPreview(emptyList(), emptyList(), emptyList(), ImportedSettings())
         }
 
         val headerIndex = allRows.indexOfFirst { row ->
@@ -55,7 +73,7 @@ object ReportImporter {
             }
         }
         if (headerIndex < 0) {
-            return ImportPreview(emptyList(), emptyList(), ImportedSettings())
+            return ImportPreview(emptyList(), emptyList(), emptyList(), ImportedSettings())
         }
 
         val headerRow = allRows[headerIndex]
@@ -64,10 +82,17 @@ object ReportImporter {
         val records = mutableListOf<PrintRecordEntity>()
         val photoFileNames = mutableMapOf<Int, String>()
         val weighIns = mutableListOf<SpoolWeighInEntity>()
+        val customers = mutableListOf<CustomerEntity>()
         var pricePerKg: Double? = null
         var overheadPerUnit: Double? = null
+        var otherExpensePerUnit: Double? = null
         var spoolTareGrams: Double? = null
         var wasteBinTareGrams: Double? = null
+        var recycledPricePerGram: Double? = null
+        var recycledWasteDiscountPercent: Double? = null
+        var roundPriceTo5: Boolean? = null
+        var currency: CurrencyOption? = null
+        var weightUnit: WeightUnit? = null
         var sourceAppVersion: String? = null
         var sourceFormatVersion: Int? = null
 
@@ -95,22 +120,38 @@ object ReportImporter {
                         i++
                         continue
                     }
-                    if (sumNorm == "взвешивания") {
+                    if (sumNorm == "взвешивания" || sumNorm == "заказчики") {
                         break
                     }
                     val rawVal = sumRow.getOrNull(1)?.trim().orEmpty()
-                    if (sumNorm.contains("версия приложения") && rawVal.isNotBlank()) {
-                        sourceAppVersion = rawVal
-                    } else if (sumNorm.contains("формат бэкапа")) {
-                        sourceFormatVersion = parseFlexibleDouble(rawVal)?.toInt()
-                    } else {
-                        val sumVal = parseFlexibleDouble(rawVal)
-                        if (sumVal != null) {
-                            when {
-                                sumNorm.contains("тариф pla") -> if (sumVal >= 0.0) pricePerKg = sumVal
-                                sumNorm.contains("электричество") && sumNorm.contains("1 шт") -> if (sumVal >= 0.0) overheadPerUnit = sumVal
-                                sumNorm.contains("тара пустой катушки") -> if (sumVal >= 0.0) spoolTareGrams = sumVal
-                                sumNorm.contains("тара банки отходов") -> if (sumVal >= 0.0) wasteBinTareGrams = sumVal
+                    when {
+                        sumNorm.contains("версия приложения") && rawVal.isNotBlank() -> {
+                            sourceAppVersion = rawVal
+                        }
+                        sumNorm.contains("формат бэкапа") -> {
+                            sourceFormatVersion = parseFlexibleDouble(rawVal)?.toInt()
+                        }
+                        sumNorm.contains("округление цены") -> {
+                            roundPriceTo5 = rawVal.lowercase(ruLocale) in setOf("да", "true", "1", "yes", "д")
+                        }
+                        sumNorm == "валюта" && rawVal.isNotBlank() -> {
+                            currency = CurrencyOption.fromCode(rawVal)
+                        }
+                        sumNorm.contains("единица веса") && rawVal.isNotBlank() -> {
+                            weightUnit = WeightUnit.fromCode(rawVal)
+                        }
+                        else -> {
+                            val sumVal = parseFlexibleDouble(rawVal)
+                            if (sumVal != null) {
+                                when {
+                                    sumNorm.contains("тариф pla") -> if (sumVal >= 0.0) pricePerKg = sumVal
+                                    sumNorm.contains("электричество") && sumNorm.contains("1 шт") -> if (sumVal >= 0.0) overheadPerUnit = sumVal
+                                    sumNorm.contains("прочие расходы") && sumNorm.contains("1 шт") -> if (sumVal >= 0.0) otherExpensePerUnit = sumVal
+                                    sumNorm.contains("тара пустой катушки") -> if (sumVal >= 0.0) spoolTareGrams = sumVal
+                                    sumNorm.contains("тара банки отходов") -> if (sumVal >= 0.0) wasteBinTareGrams = sumVal
+                                    sumNorm.contains("цена переработки") -> if (sumVal >= 0.0) recycledPricePerGram = sumVal
+                                    sumNorm.contains("скидка переработки") -> recycledWasteDiscountPercent = sumVal.coerceIn(0.0, 100.0)
+                                }
                             }
                         }
                     }
@@ -128,7 +169,7 @@ object ReportImporter {
                         continue
                     }
                     val wFirstNorm = normalizeHeader(wRow.firstOrNull().orEmpty())
-                    if (wFirstNorm == "сводка" || wFirstNorm == "итого") {
+                    if (wFirstNorm == "сводка" || wFirstNorm == "итого" || wFirstNorm == "заказчики") {
                         break
                     }
                     parseWeighInRow(
@@ -137,6 +178,32 @@ object ReportImporter {
                         defaultSpoolTare = spoolTareGrams ?: defaultSpoolTare,
                         defaultWasteBinTare = wasteBinTareGrams ?: defaultWasteBinTare,
                     )?.let(weighIns::add)
+                    i++
+                }
+                continue
+            }
+            if (firstNorm == "заказчики") {
+                i++
+                while (i < allRows.size) {
+                    val cRow = allRows[i]
+                    if (cRow.all { it.isBlank() }) {
+                        i++
+                        continue
+                    }
+                    val cFirst = cRow.firstOrNull()?.trim().orEmpty()
+                    val cFirstNorm = normalizeHeader(cFirst)
+                    if (cFirstNorm == "сводка" || cFirstNorm == "итого" || cFirstNorm == "взвешивания") {
+                        break
+                    }
+                    if (cFirst.isNotBlank()) {
+                        customers.add(
+                            CustomerEntity(
+                                name = cFirst,
+                                contact = cRow.getOrNull(1)?.trim().orEmpty(),
+                                note = cRow.getOrNull(2)?.trim().orEmpty(),
+                            )
+                        )
+                    }
                     i++
                 }
                 continue
@@ -152,17 +219,23 @@ object ReportImporter {
             i++
         }
 
-        // Re-apply parsed tare weights if weigh-ins didn't have explicit tare columns
         val settings = ImportedSettings(
             pricePerKg = pricePerKg,
             overheadPerUnit = overheadPerUnit,
+            otherExpensePerUnit = otherExpensePerUnit,
             spoolTareGrams = spoolTareGrams,
             wasteBinTareGrams = wasteBinTareGrams,
+            recycledPricePerGram = recycledPricePerGram,
+            recycledWasteDiscountPercent = recycledWasteDiscountPercent,
+            roundPriceTo5 = roundPriceTo5,
+            currency = currency,
+            weightUnit = weightUnit,
         )
 
         val detectedFormatLabel = when {
             sourceAppVersion != null -> "v$sourceAppVersion"
             sourceFormatVersion != null -> "формат v$sourceFormatVersion"
+            colMap.containsKey("support_grams") || colMap.containsKey("tags") -> "v7.0"
             colMap.containsKey("photo_file") -> "v6.0+"
             colMap.containsKey("personal") -> "v6.0"
             colMap.containsKey("customer") -> "v5.0"
@@ -172,6 +245,7 @@ object ReportImporter {
         return ImportPreview(
             records = records,
             weighIns = weighIns,
+            customers = customers,
             settings = settings,
             photoFileNames = photoFileNames,
             sourceAppVersion = sourceAppVersion,
@@ -190,9 +264,14 @@ object ReportImporter {
 
         val typeNorm = cell("type").lowercase(ruLocale)
         val personalNorm = cell("personal").lowercase(ruLocale)
+        val failedNorm = cell("failed").lowercase(ruLocale)
 
         val isOrder = typeNorm.contains("заказ")
-        val isPersonal = !isOrder && (
+        val isFailed = !isOrder && (
+            typeNorm.contains("брак") ||
+                failedNorm in setOf("да", "true", "1", "yes", "д", "✓")
+            )
+        val isPersonal = !isOrder && !isFailed && (
             typeNorm.contains("для себя") ||
                 typeNorm.contains("личн") ||
                 personalNorm in setOf("да", "true", "1", "yes", "д", "✓")
@@ -202,6 +281,7 @@ object ReportImporter {
         val dueDateMillis = cell("due_date").takeIf { it.isNotBlank() }?.let(::parseFlexibleDate)
         val customerName = cell("customer")
         val prepayment = parseFlexibleDouble(cell("prepayment"))?.coerceAtLeast(0.0) ?: 0.0
+        val agreedPrice = parseFlexibleDouble(cell("agreed_price"))?.coerceAtLeast(0.0) ?: 0.0
 
         val qty = parseFlexibleDouble(cell("qty"))?.toInt()?.coerceIn(1, 999) ?: 1
         val rawBatchGrams = parseFlexibleDouble(cell("batch_grams"))
@@ -211,11 +291,31 @@ object ReportImporter {
             rawUnitGrams != null && rawUnitGrams > 0.0 -> rawUnitGrams * qty
             else -> 0.0
         }
+        val supportGrams = parseFlexibleDouble(cell("support_grams"))?.coerceIn(0.0, batchGrams) ?: 0.0
 
+        val isExcludedFromSales = isPersonal || isFailed
         val parsedSold = parseFlexibleDouble(cell("sold_qty"))?.toInt() ?: 0
-        val soldQty = if (isPersonal) 0 else parsedSold.coerceIn(0, qty)
+        val soldQty = if (isExcludedFromSales) 0 else parsedSold.coerceIn(0, qty)
         val rawSalePrice = parseFlexibleDouble(cell("sale_price"))?.takeIf { it >= 0.0 }
-        val salePrice = if (isPersonal) null else rawSalePrice
+        val salePrice = if (isExcludedFromSales) null else rawSalePrice
+
+        val parsedReady = parseFlexibleDouble(cell("ready_qty"))?.toInt()
+        val rawStatus = cell("order_status")
+        val orderStatus = when {
+            !isOrder -> OrderStatus.QUEUED
+            rawStatus.isNotBlank() -> OrderStatus.fromKey(rawStatus)
+            soldQty >= qty -> OrderStatus.COMPLETED
+            else -> OrderStatus.QUEUED
+        }
+        val readyQty = when {
+            !isOrder -> 0
+            orderStatus == OrderStatus.COMPLETED || soldQty >= qty -> qty
+            parsedReady != null -> parsedReady.coerceIn(0, qty)
+            else -> 0
+        }
+
+        val note = cell("note")
+        val tags = cell("tags")
 
         val photoFileName = cell("photo_file")
             .substringAfterLast('/')
@@ -229,18 +329,24 @@ object ReportImporter {
             modelName = name,
             photoPath = null,
             gramsUsed = batchGrams,
+            supportGrams = supportGrams,
+            isFailed = isFailed,
             filamentType = Formatters.DEFAULT_MATERIAL,
             filamentColorHex = null,
             printDateMillis = printDateMillis,
-            note = "",
-            isSold = !isPersonal && soldQty >= qty,
+            note = note,
+            tags = tags,
+            isSold = !isExcludedFromSales && soldQty >= qty,
             salePrice = salePrice,
             quantity = qty,
             soldQuantity = soldQty,
+            readyQuantity = readyQty,
             isOrder = isOrder,
+            orderStatus = orderStatus.storageKey,
             dueDateMillis = if (isOrder) dueDateMillis ?: printDateMillis else dueDateMillis,
             customerName = customerName,
             prepayment = prepayment,
+            agreedPrice = agreedPrice,
             isPersonal = isPersonal,
             createdAt = now,
             updatedAt = now,
@@ -269,8 +375,11 @@ object ReportImporter {
             return null
         }
 
+        val wasteAfterRecycle = num("waste_after_recycle")
         val spoolTare = num("spool_tare", defaultSpoolTare)
         val wasteTare = num("waste_tare", defaultWasteBinTare)
+        val rawStatus = colMap["waste_status"]?.let { row.getOrNull(it) }.orEmpty()
+        val wasteStatus = WasteStatus.fromKey(rawStatus)
 
         return SpoolWeighInEntity(
             id = 0L,
@@ -280,6 +389,8 @@ object ReportImporter {
             spool3GrossGrams = s3,
             spool4GrossGrams = s4,
             wasteGrossGrams = waste,
+            wasteAfterRecycleGrossGrams = wasteAfterRecycle,
+            wasteStatus = wasteStatus.storageKey,
             spoolTareGrams = spoolTare,
             wasteTareGrams = wasteTare,
             createdAt = System.currentTimeMillis(),
@@ -297,12 +408,19 @@ object ReportImporter {
                 h.contains("заказчик") || h.contains("клиент") -> map.putIfAbsent("customer", idx)
                 h.contains("срок") -> map.putIfAbsent("due_date", idx)
                 h.contains("предоплат") -> map.putIfAbsent("prepayment", idx)
+                h.contains("согласован") -> map.putIfAbsent("agreed_price", idx)
+                h.contains("статус заказа") -> map.putIfAbsent("order_status", idx)
+                h == "готово" || h.startsWith("готово ") -> map.putIfAbsent("ready_qty", idx)
                 h.contains("для себя") || h.contains("личн") -> map.putIfAbsent("personal", idx)
+                h == "брак" || h.contains("неудач") -> map.putIfAbsent("failed", idx)
                 h.contains("количеств") || h == "кол-во" -> map.putIfAbsent("qty", idx)
+                h.contains("поддерж") || h.contains("юбк") -> map.putIfAbsent("support_grams", idx)
                 h.contains("вес партии") || (h == "вес") -> map.putIfAbsent("batch_grams", idx)
                 h.contains("вес 1 шт") -> map.putIfAbsent("unit_grams", idx)
                 h.contains("продано") -> map.putIfAbsent("sold_qty", idx)
                 h.contains("цена продажи") -> map.putIfAbsent("sale_price", idx)
+                h.contains("заметк") || h.contains("описан") -> map.putIfAbsent("note", idx)
+                h.contains("тег") -> map.putIfAbsent("tags", idx)
                 h.contains("файл фото") || h == "фото" -> map.putIfAbsent("photo_file", idx)
             }
         }
@@ -319,12 +437,13 @@ object ReportImporter {
                 h.contains("катушка 2") || h == "к2" -> map.putIfAbsent("spool2", idx)
                 h.contains("катушка 3") || h == "к3" -> map.putIfAbsent("spool3", idx)
                 h.contains("катушка 4") || h == "к4" -> map.putIfAbsent("spool4", idx)
+                h.contains("статус отход") -> map.putIfAbsent("waste_status", idx)
+                h.contains("отход") && h.contains("после") -> map.putIfAbsent("waste_after_recycle", idx)
                 h.contains("отход") -> map.putIfAbsent("waste", idx)
                 h.contains("тара катушки") -> map.putIfAbsent("spool_tare", idx)
                 h.contains("тара банки") -> map.putIfAbsent("waste_tare", idx)
             }
         }
-        // Fallback positional mapping if standard export order was used
         if (!map.containsKey("spool1") && headers.size >= 6) {
             map["date"] = 0
             map["spool1"] = 1
@@ -334,6 +453,8 @@ object ReportImporter {
             map["waste"] = 5
             if (headers.size >= 7) map["spool_tare"] = 6
             if (headers.size >= 8) map["waste_tare"] = 7
+            if (headers.size >= 9) map["waste_status"] = 8
+            if (headers.size >= 10) map["waste_after_recycle"] = 9
         }
         return map
     }
@@ -352,9 +473,12 @@ object ReportImporter {
             .replace("\u00A0", "")
             .replace(" ", "")
             .replace("₽", "")
+            .replace("$", "")
+            .replace("€", "")
             .replace("г", "", ignoreCase = true)
             .replace("−", "-")
             .replace(",", ".")
+            .replace("%", "")
             .trim()
         if (cleaned.isEmpty()) return null
         return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
@@ -412,9 +536,7 @@ object ReportImporter {
                         field.append(ch)
                     }
                 }
-                ch == '"' -> {
-                    inQuotes = true
-                }
+                ch == '"' -> inQuotes = true
                 ch == delimiter -> {
                     currentRow.add(field.toString())
                     field.setLength(0)
@@ -425,9 +547,7 @@ object ReportImporter {
                     rows.add(currentRow.toList())
                     currentRow.clear()
                 }
-                else -> {
-                    field.append(ch)
-                }
+                else -> field.append(ch)
             }
             idx++
         }

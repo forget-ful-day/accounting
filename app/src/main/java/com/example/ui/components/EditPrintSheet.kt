@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppSettings
+import com.example.data.CustomerEntity
 import com.example.data.PrintRecordEntity
 import com.example.ui.PrintFormState
 import com.example.util.Formatters
@@ -47,6 +48,7 @@ import java.io.File
 fun EditPrintSheet(
     record: PrintRecordEntity,
     settings: AppSettings,
+    customers: List<CustomerEntity> = emptyList(),
     createDirectPhotoFile: () -> File,
     onLoadBitmapForCrop: (Uri, (Bitmap?) -> Unit) -> Unit,
     onSaveCroppedBitmap: (Bitmap, (String?) -> Unit) -> Unit,
@@ -63,14 +65,20 @@ fun EditPrintSheet(
             PrintFormState(
                 modelName = record.modelName,
                 gramsText = if (record.totalGrams > 0.0) Formatters.formatInputNumber(record.totalGrams) else "",
+                supportGramsText = if (record.supportGrams > 0.0) Formatters.formatInputNumber(record.supportGrams) else "",
+                isFailed = record.isFailed,
                 quantity = record.safeQuantity,
                 printDateMillis = record.printDateMillis,
                 photoPath = record.photoPath,
+                note = record.note,
+                tagsText = record.tags,
                 isOrder = record.isOrder,
                 isPersonal = record.isPersonal,
+                orderStatus = record.parsedOrderStatus,
                 dueDateMillis = record.dueDateMillis ?: Formatters.todayLocalStartMillis(),
                 customerName = record.customerName,
                 prepaymentText = if (record.prepayment > 0.0) Formatters.formatInputNumber(record.prepayment) else "",
+                agreedPriceText = if (record.agreedPrice > 0.0) Formatters.formatInputNumber(record.agreedPrice) else "",
             )
         )
     }
@@ -155,6 +163,7 @@ fun EditPrintSheet(
             PrintFormFields(
                 form = form,
                 settings = settings,
+                customers = customers,
                 onFormChange = { form = it },
                 onTakePhotoClick = { photoActions.launchCamera() },
                 onPickGalleryClick = { photoActions.launchGallery() },

@@ -8,13 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [PrintRecordEntity::class, SpoolWeighInEntity::class],
-    version = 6,
+    entities = [PrintRecordEntity::class, SpoolWeighInEntity::class, CustomerEntity::class],
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun printRecordDao(): PrintRecordDao
     abstract fun spoolWeighInDao(): SpoolWeighInDao
+    abstract fun customerDao(): CustomerDao
 
     companion object {
         @Volatile
@@ -88,6 +89,54 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE print_records ADD COLUMN supportGrams REAL NOT NULL DEFAULT 0.0"
+                )
+                db.execSQL(
+                    "ALTER TABLE print_records ADD COLUMN isFailed INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE print_records ADD COLUMN tags TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE print_records ADD COLUMN readyQuantity INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE print_records ADD COLUMN orderStatus TEXT NOT NULL DEFAULT 'QUEUED'"
+                )
+                db.execSQL(
+                    "ALTER TABLE print_records ADD COLUMN agreedPrice REAL NOT NULL DEFAULT 0.0"
+                )
+                db.execSQL(
+                    "UPDATE print_records SET orderStatus = 'COMPLETED', readyQuantity = quantity WHERE isOrder = 1 AND (isSold = 1 OR soldQuantity >= quantity)"
+                )
+                db.execSQL(
+                    "ALTER TABLE spool_weigh_ins ADD COLUMN wasteStatus TEXT NOT NULL DEFAULT 'TRASH'"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `customers` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `contact` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE spool_weigh_ins ADD COLUMN wasteAfterRecycleGrossGrams REAL NOT NULL DEFAULT 0.0"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -101,6 +150,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
                     )
                     .build()
                     .also { INSTANCE = it }

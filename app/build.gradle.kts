@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.printlog.sloykp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 7
-    versionName = "6.1"
+    versionCode = 9
+    versionName = "7.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

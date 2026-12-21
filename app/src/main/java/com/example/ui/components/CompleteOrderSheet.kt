@@ -29,10 +29,12 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,6 +89,7 @@ fun CompleteOrderSheet(
     onComplete: (
         photoPath: String?,
         totalBatchGrams: Double,
+        supportGrams: Double,
         desiredNetProfit: Double,
     ) -> Unit,
     onDismiss: () -> Unit,
@@ -100,6 +103,7 @@ fun CompleteOrderSheet(
     var isSavingPhoto by remember(order.id) { mutableStateOf(false) }
     var photoErrorRes by remember(order.id) { mutableStateOf<Int?>(null) }
     var gramsText by remember(order.id) { mutableStateOf("") }
+    var supportGramsText by remember(order.id) { mutableStateOf("") }
     var gramsErrorRes by remember(order.id) { mutableStateOf<Int?>(null) }
     var desiredProfitText by remember(order.id) { mutableStateOf("") }
     var profitErrorRes by remember(order.id) { mutableStateOf<Int?>(null) }
@@ -149,6 +153,8 @@ fun CompleteOrderSheet(
     )
 
     val totalBatchGrams = Formatters.parseDecimalInput(gramsText)?.takeIf { it > 0.0 }
+    val supportGrams = (Formatters.parseDecimalInput(supportGramsText) ?: 0.0)
+        .coerceIn(0.0, totalBatchGrams ?: 0.0)
     val desiredProfit = if (desiredProfitText.isBlank()) {
         0.0
     } else {
@@ -157,10 +163,13 @@ fun CompleteOrderSheet(
 
     val plasticCost = totalBatchGrams?.let(settings::plasticCostForGrams) ?: 0.0
     val electricityCost = settings.electricityCostForQuantity(qty)
-    val productionCost = plasticCost + electricityCost
-    val totalOrderPrice = if (totalBatchGrams != null && desiredProfit != null) {
+    val otherCost = settings.otherExpenseForQuantity(qty)
+    val productionCost = plasticCost + electricityCost + otherCost
+    val rawOrderPrice = if (totalBatchGrams != null && desiredProfit != null) {
         productionCost + desiredProfit
     } else null
+    val totalOrderPrice = rawOrderPrice?.let(settings::applyPriceRounding)
+    val wasRounded = rawOrderPrice != null && totalOrderPrice != null && kotlin.math.abs(rawOrderPrice - totalOrderPrice) >= 0.01
     val remainingToPay = totalOrderPrice?.let { it - order.prepayment }
 
     ModalBottomSheet(
@@ -478,7 +487,7 @@ fun CompleteOrderSheet(
                         Text(
                             stringResource(
                                 R.string.calc_grams_per_unit_hint,
-                                Formatters.formatGrams(g / qty),
+                                Formatters.formatGrams(g / qty, settings.weightUnit),
                             )
                         )
                     }
@@ -491,6 +500,45 @@ fun CompleteOrderSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("complete_order_grams_input"),
+            )
+
+            // Support weight input
+            OutlinedTextField(
+                value = supportGramsText,
+                onValueChange = { raw ->
+                    supportGramsText = raw.filter { it.isDigit() || it == '.' || it == ',' }
+                },
+                label = { Text(stringResource(R.string.label_support_grams)) },
+                placeholder = { Text(stringResource(R.string.hint_support_grams)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                suffix = { Text("г") },
+                singleLine = true,
+                supportingText = totalBatchGrams?.let { gross ->
+                    {
+                        Text(
+                            stringResource(
+                                R.string.weight_breakdown_line,
+                                Formatters.formatGrams(gross, settings.weightUnit),
+                                Formatters.formatGrams(supportGrams, settings.weightUnit),
+                                Formatters.formatGrams((gross - supportGrams).coerceAtLeast(0.0), settings.weightUnit),
+                            )
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Next,
+                ),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("complete_order_support_grams_input"),
             )
 
             // Desired net profit input
@@ -544,7 +592,7 @@ fun CompleteOrderSheet(
                         CalcLineRow(
                             label = stringResource(
                                 R.string.cost_plastic_label,
-                                Formatters.formatGrams(totalBatchGrams),
+                                Formatters.formatGrams(totalBatchGrams, settings.weightUnit),
                             ),
                             value = Formatters.formatMoney(plasticCost, currency),
                         )
@@ -561,6 +609,21 @@ fun CompleteOrderSheet(
                             value = "+${Formatters.formatMoney(electricityCost, currency)}",
                             icon = Icons.Rounded.Bolt,
                         )
+                        if (otherCost > 0.0) {
+                            CalcLineRow(
+                                label = if (qty > 1) {
+                                    stringResource(
+                                        R.string.cost_other_label,
+                                        qty,
+                                        Formatters.formatMoney(settings.otherExpensePerUnit, currency),
+                                    )
+                                } else {
+                                    stringResource(R.string.cost_other_single)
+                                },
+                                value = "+${Formatters.formatMoney(otherCost, currency)}",
+                                icon = Icons.Rounded.Science,
+                            )
+                        }
                         CalcLineRow(
                             label = stringResource(R.string.calc_order_cost_total),
                             value = Formatters.formatMoney(productionCost, currency),
@@ -577,6 +640,13 @@ fun CompleteOrderSheet(
                             value = Formatters.formatMoney(totalOrderPrice, currency),
                             emphasized = true,
                         )
+                        if (wasRounded) {
+                            Text(
+                                text = stringResource(R.string.calc_order_rounded_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         if (qty > 1) {
                             Text(
                                 text = stringResource(
@@ -649,6 +719,7 @@ fun CompleteOrderSheet(
             Button(
                 onClick = {
                     val parsedGrams = Formatters.parseDecimalInput(gramsText)
+                    val parsedSupport = (Formatters.parseDecimalInput(supportGramsText) ?: 0.0).coerceAtLeast(0.0)
                     val parsedProfit = if (desiredProfitText.isBlank()) {
                         0.0
                     } else {
@@ -666,7 +737,7 @@ fun CompleteOrderSheet(
                     }
 
                     completedSubmitted = true
-                    onComplete(photoPath, parsedGrams, parsedProfit)
+                    onComplete(photoPath, parsedGrams, parsedSupport.coerceAtMost(parsedGrams), parsedProfit)
                 },
                 enabled = !isSavingPhoto,
                 shape = MaterialTheme.shapes.medium,

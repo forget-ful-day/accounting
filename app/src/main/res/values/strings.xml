@@ -8,6 +8,7 @@
     <string name="nav_orders">Заказы</string>
     <string name="nav_plastic">Пластик</string>
     <string name="nav_finance">Финансы</string>
+    <string name="nav_customers">Заказчики</string>
     <string name="nav_settings">Опции</string>
 
     <!-- Print Log Screen -->
@@ -16,11 +17,15 @@
     <string name="section_new_record">Новая печать</string>
     <string name="section_new_order">Новый заказ</string>
     <string name="toggle_on_order">На заказ</string>
-    <string name="toggle_on_order_hint">Название, заказчик, количество, срок и предоплата</string>
+    <string name="toggle_on_order_hint">Название, заказчик, статус, срок, предоплата и долг</string>
     <string name="label_for_self">Для себя</string>
     <string name="label_for_self_hint">Не для продажи, но вес и расходы учитываются</string>
+    <string name="label_failed_print">Брак / неудачная печать</string>
+    <string name="label_failed_print_hint">Расходы учитываются, модель не идёт на склад и в продажи</string>
     <string name="badge_for_self">ДЛЯ СЕБЯ</string>
+    <string name="badge_failed">БРАК</string>
     <string name="label_for_self_card">Печать для себя — не для продажи</string>
+    <string name="label_failed_card">Неудачная печать — расходы учтены, не в продаже</string>
     <string name="action_save">Сохранить</string>
     <string name="action_save_order">Сохранить заказ</string>
     <string name="action_save_changes">Сохранить изменения</string>
@@ -29,24 +34,40 @@
     <string name="action_reset">Очистить</string>
     <string name="action_clear_photo">Убрать</string>
     <string name="action_sell_all">Продать все</string>
+    <string name="action_add_fab">Добавить</string>
+    <string name="action_edit">Изменить</string>
 
     <!-- Form Fields -->
     <string name="label_model_name">Название модели</string>
     <string name="label_order_name">Название</string>
     <string name="hint_model_name">Например, Держатель наушников</string>
-    <string name="label_grams_single">Вес модели (г)</string>
-    <string name="label_grams_batch">Вес всей партии (г)</string>
+    <string name="label_grams_single">Общий вес модели (г)</string>
+    <string name="label_grams_batch">Общий вес партии (г)</string>
+    <string name="label_support_grams">Вес поддержек/юбки (г)</string>
+    <string name="hint_support_grams">0</string>
     <string name="hint_grams_used">Например, 42.5</string>
+    <string name="weight_breakdown_line">Общий: %1$s • поддержки: −%2$s • чистый вес: %3$s</string>
     <string name="calc_grams_per_unit_hint">По ~%1$s на 1 шт.</string>
     <string name="label_quantity">Количество (партия)</string>
     <string name="label_quantity_order">Количество</string>
     <string name="label_filament_always_pla">Пластик: PLA</string>
-    <string name="label_print_date">Дата печати</string>
+    <string name="label_for_self_short">Себе</string>
+    <string name="label_failed_short">Брак</string>
+    <string name="label_order_short">Заказ</string>
+    <string name="label_weight_short">Вес</string>
+    <string name="label_quantity_short">Количество</string>
+    <string name="label_print_date">Дата изготовления</string>
     <string name="label_due_date">До какого числа</string>
     <string name="label_customer_name">Заказчик</string>
     <string name="hint_customer_name">Например, Алексей</string>
     <string name="label_prepayment">Предоплата</string>
+    <string name="label_agreed_price">Общая сумма заказа</string>
+    <string name="hint_agreed_price">Необязательно</string>
     <string name="hint_prepayment">0</string>
+    <string name="label_note">Заметка / описание</string>
+    <string name="hint_note">Подробности печати или пожелания</string>
+    <string name="label_tags">Теги (через запятую)</string>
+    <string name="hint_tags">Например: декор, подарок, полка</string>
     <string name="label_photo">Фото модели</string>
     <string name="action_take_photo">Камера</string>
     <string name="action_pick_gallery">Галерея</string>
@@ -64,68 +85,84 @@
     <string name="crop_apply">Готово</string>
     <string name="cd_rotate_photo">Повернуть на 90°</string>
 
-    <!-- Cost Breakdown (Plastic + Electricity) -->
+    <!-- Cost Breakdown -->
     <string name="cost_section_title">Себестоимость</string>
     <string name="cost_plastic_label">Пластик PLA (%1$s)</string>
     <string name="cost_electricity_label">Электричество (%1$d шт. × %2$s)</string>
     <string name="cost_electricity_single">Электричество</string>
+    <string name="cost_other_label">Прочие расходы (%1$d шт. × %2$s)</string>
+    <string name="cost_other_single">Прочие расходы (клей/спирт)</string>
     <string name="cost_unit_total">Себестоимость 1 шт.</string>
     <string name="cost_batch_total">Себестоимость партии (%1$d шт.)</string>
-    <string name="cost_formula_note">Себестоимость = пластик PLA + электричество</string>
+    <string name="cost_formula_note">Себестоимость = пластик PLA + электричество + прочие расходы</string>
+    <string name="cost_weight_summary">Вес: общий %1$s − поддержки %2$s = чистый %3$s</string>
 
     <!-- Validation & Feedback -->
     <string name="error_name_required">Введите название</string>
     <string name="error_grams_invalid">Укажите вес больше 0 г</string>
     <string name="error_sale_price_invalid">Введите корректную цену продажи (не менее 0)</string>
     <string name="error_price_per_kg_invalid">Введите цену за кг не менее 0</string>
-    <string name="error_overhead_invalid">Введите стоимость электричества не менее 0</string>
+    <string name="error_overhead_invalid">Введите сумму не менее 0</string>
     <string name="error_tare_invalid">Введите вес тары не менее 0 г</string>
-    <string name="error_prepayment_invalid">Введите корректную предоплату (не менее 0)</string>
+    <string name="error_prepayment_invalid">Введите корректную сумму (не менее 0)</string>
     <string name="error_desired_profit_invalid">Введите сумму не менее 0</string>
     <string name="error_spool_weight_invalid">Укажите вес хотя бы одной катушки или отходов</string>
     <string name="error_camera_permission_denied">Нужен доступ к камере. Разрешите его или выберите фото из галереи.</string>
     <string name="error_camera_unavailable">Камера недоступна на этом устройстве. Выберите фото из галереи.</string>
     <string name="error_gallery_unavailable">Не удалось открыть галерею на этом устройстве.</string>
     <string name="error_photo_save_failed">Не удалось сохранить фотографию. Попробуйте ещё раз.</string>
-    <string name="error_export_failed">Не удалось сохранить таблицу отчёта.</string>
-    <string name="error_import_failed">Не удалось прочитать файл таблицы. Проверьте, что это CSV из приложения.</string>
+    <string name="error_export_failed">Не удалось сохранить файл отчёта.</string>
+    <string name="error_import_failed">Не удалось прочитать файл. Проверьте, что это CSV или ZIP из приложения.</string>
     <string name="error_import_empty">В выбранном файле не найдено данных для импорта.</string>
     <string name="msg_record_saved">Запись сохранена</string>
     <string name="msg_order_saved">Заказ сохранён</string>
     <string name="msg_order_completed">Заказ выполнен и перенесён в проданные</string>
     <string name="msg_record_updated">Изменения сохранены</string>
     <string name="msg_record_deleted">Запись удалена</string>
+    <string name="msg_customer_saved">Заказчик сохранён</string>
+    <string name="msg_customer_deleted">Заказчик удалён</string>
     <string name="msg_settings_saved">Настройки сохранены</string>
     <string name="msg_export_success">Таблица сохранена</string>
+    <string name="msg_export_pdf_success">PDF-отчёт сохранён</string>
     <string name="msg_export_zip_success">Бэкап с фото сохранён</string>
-    <string name="msg_import_success">Данные из таблицы импортированы</string>
+    <string name="msg_import_success">Данные импортированы</string>
     <string name="msg_weigh_in_saved">Взвешивание сохранено</string>
     <string name="msg_weigh_in_deleted">Замер удалён</string>
 
     <!-- Empty states -->
     <string name="empty_models_all_title">Нет напечатанных моделей</string>
-    <string name="empty_models_all_subtitle">Добавьте модели на вкладке «Печать», и здесь появится учёт продаж и прибыли.</string>
+    <string name="empty_models_all_subtitle">Добавьте модели на вкладке «Печать» или нажмите «+».</string>
     <string name="empty_models_sold_title">Проданных моделей пока нет</string>
     <string name="empty_models_sold_subtitle">Отметьте количество проданных штук и укажите цену продажи за 1 шт.</string>
     <string name="empty_models_unsold_title">Всё продано</string>
     <string name="empty_models_unsold_subtitle">Отличный результат! Новые партии появятся в этом разделе.</string>
-    <string name="empty_models_orders_title">Активных заказов нет</string>
-    <string name="empty_models_orders_subtitle">Включите переключатель «На заказ» на вкладке «Печать», чтобы добавить заказ.</string>
+    <string name="empty_models_orders_title">Заказов в этом статусе нет</string>
+    <string name="empty_models_orders_subtitle">Нажмите «+», чтобы быстро создать новый заказ.</string>
     <string name="empty_finance_title">Финансовая история пуста</string>
-    <string name="empty_finance_subtitle">Добавьте первую печать, чтобы видеть расходы на пластик, электричество и выручку с продаж.</string>
+    <string name="empty_finance_subtitle">За выбранный период нет операций — добавьте печать или смените фильтр.</string>
     <string name="empty_plastic_history_title">Замеров пока нет</string>
     <string name="empty_plastic_history_subtitle">Взвесьте 4 катушки (с учётом тары %1$s) и банку с отходами (тара %2$s).</string>
+    <string name="empty_customers_title">Справочник заказчиков пуст</string>
+    <string name="empty_customers_subtitle">Добавляйте клиентов, чтобы видеть контакты, заметки и историю всех заказов.</string>
 
-    <!-- Edit & Delete -->
+    <!-- Edit & Delete Confirmation -->
     <string name="sheet_edit_title">Редактирование записи</string>
-    <string name="dialog_delete_title">Удалить запись?</string>
+    <string name="dialog_delete_title">Вы уверены?</string>
     <string name="dialog_delete_message">Модель «%1$s» (%2$d шт.) и её локальное фото будут удалены без возможности восстановления.</string>
-    <string name="dialog_delete_weigh_in_title">Удалить замер?</string>
-    <string name="dialog_delete_weigh_in_message">Взвешивание от %1$s будет удалено.</string>
+    <string name="dialog_delete_weigh_in_title">Вы уверены?</string>
+    <string name="dialog_delete_weigh_in_message">Взвешивание от %1$s будет удалено без возможности восстановления.</string>
+    <string name="dialog_delete_customer_title">Вы уверены?</string>
+    <string name="dialog_delete_customer_message">Заказчик «%1$s» будет удалён из справочника. Существующие заказы сохранятся.</string>
 
-    <!-- Models / Sales Screen -->
+    <!-- Periods -->
+    <string name="period_day">День</string>
+    <string name="period_week">Неделя</string>
+    <string name="period_month">Месяц</string>
+    <string name="period_all">Всё</string>
+
+    <!-- Models / Sales / Warehouse Screen -->
     <string name="screen_models_title">Напечатанные модели</string>
-    <string name="screen_models_subtitle">Партии, продажи и прибыль</string>
+    <string name="screen_models_subtitle">Склад, партии, продажи и прибыль</string>
     <string name="stat_total_models">Всего штук</string>
     <string name="stat_sold_models">Продано</string>
     <string name="stat_total_revenue">Выручка</string>
@@ -134,32 +171,51 @@
     <string name="filter_unsold">Наличие</string>
     <string name="filter_sold">Продано</string>
     <string name="filter_orders">Заказы</string>
+    <string name="sort_date">По дате</string>
+    <string name="sort_weight">По весу</string>
+    <string name="sort_cost">По себест.</string>
+    <string name="sort_qty">По кол-ву</string>
+    <string name="warehouse_summary_title">Склад (остаток по моделям)</string>
+    <string name="warehouse_item_detail">В наличии: %1$d из %2$d шт. (продано %3$d)</string>
     <string name="badge_order">ЗАКАЗ</string>
     <string name="label_due_date_short">До %1$s</string>
     <string name="label_overdue">Просрочен (%1$s)</string>
     <string name="label_due_today">Сегодня (%1$s)</string>
-    <string name="label_due_tomorrow">Завтра (%1$s)</string>
+    <string name="label_due_tomorrow">Срок завтра (%1$s)</string>
     <string name="label_due_in_days">До %1$s (ост. %2$d дн.)</string>
     <string name="label_order_customer">Заказчик: %1$s</string>
     <string name="label_order_no_customer">Заказчик не указан</string>
     <string name="label_order_prepayment_chip">Предоплата: %1$s</string>
+    <string name="label_order_debt_chip">Долг: %1$s</string>
     <string name="label_order_qty">Заказано</string>
+    <string name="label_order_ready_progress">%1$d из %2$d шт. готово</string>
+    <string name="label_order_agreed_total">Сумма заказа: %1$s</string>
+
+    <!-- Order Statuses -->
+    <string name="order_filter_active">Активные</string>
+    <string name="order_status_queued">В очереди</string>
+    <string name="order_status_printing">В печати</string>
+    <string name="order_status_ready">Готов</string>
+    <string name="order_status_completed">Выдан</string>
+    <string name="order_status_completed_full">Оплачен / Выдан</string>
 
     <!-- Orders Screen -->
     <string name="screen_orders_title">Заказы</string>
-    <string name="screen_orders_subtitle">Ближайшие по сроку показываются первыми</string>
-    <string name="orders_summary_active">Активных заказов</string>
+    <string name="screen_orders_subtitle">Статусы, прогресс, предоплата и долг</string>
+    <string name="orders_summary_active">Активных</string>
     <string name="orders_summary_units">Штук в работе</string>
-    <string name="orders_summary_prepayment">Предоплата получена</string>
+    <string name="orders_summary_prepayment">Предоплата</string>
+    <string name="orders_summary_debt">Долг</string>
     <string name="action_order_done">Изготовлено</string>
     <string name="action_complete_order_to_sold">В проданные</string>
     <string name="sheet_complete_order_title">Завершение заказа</string>
     <string name="sheet_complete_order_photo_hint">Добавьте фото готового заказа (камера или галерея)</string>
     <string name="label_desired_net_profit">Сколько хочу получить чисто</string>
     <string name="hint_desired_net_profit">Например, 500</string>
-    <string name="calc_order_cost_total">Себестоимость (пластик + электр.)</string>
+    <string name="calc_order_cost_total">Себестоимость (пластик + электр. + прочее)</string>
     <string name="calc_order_net_profit">Чистая прибыль</string>
     <string name="calc_order_total_price">Итого за заказ</string>
+    <string name="calc_order_rounded_hint">Округлено до 0 или 5 на конце</string>
     <string name="calc_order_unit_price">За 1 шт.: %1$s</string>
     <string name="calc_order_prepayment">Предоплата (уже получено)</string>
     <string name="calc_order_due_from_customer">Доплатить заказчику</string>
@@ -176,6 +232,19 @@
     <string name="label_revenue_for_card">Выручка: %1$s</string>
     <string name="label_rate_hint">PLA: %1$s/кг • электр.: %2$s/шт.</string>
     <string name="action_apply_price">ОК</string>
+    <string name="action_round_price">Округлить до 0/5</string>
+
+    <!-- Customers Directory -->
+    <string name="screen_customers_title">Заказчики</string>
+    <string name="screen_customers_subtitle">Контакты, заметки и история заказов</string>
+    <string name="customer_add_title">Новый заказчик</string>
+    <string name="customer_edit_title">Редактирование заказчика</string>
+    <string name="customer_field_name">Имя заказчика</string>
+    <string name="customer_field_contact">Контакт (телефон, Telegram)</string>
+    <string name="customer_field_note">Заметка</string>
+    <string name="customer_orders_count">Заказов: %1$d • сумма: %2$s</string>
+    <string name="customer_history_empty">У этого заказчика пока нет заказов</string>
+    <string name="customer_history_title">История заказов</string>
 
     <!-- Plastic & Waste Screen -->
     <string name="screen_plastic_title">Остаток пластика</string>
@@ -188,19 +257,31 @@
     <string name="plastic_value_hint">На сумму: %1$s</string>
     <string name="plastic_latest_waste">Отходы (последний замер)</string>
     <string name="plastic_waste_value_hint">Потери: %1$s</string>
+    <string name="plastic_waste_recycled_hint">Вторичный пластик: %1$s</string>
     <string name="plastic_status_due">Пора взвесить (2 раза в неделю)</string>
     <string name="plastic_status_next">Следующее взвешивание через %1$d дн.</string>
     <string name="plastic_form_title">Взвешивание за сегодня</string>
     <string name="plastic_form_hint">Пишите общий вес с весов — тара вычитается автоматически.</string>
-    <string name="plastic_spool_label">Катушка %1$d (с катушкой, г)</string>
+    <string name="plastic_spool_label">Катушка %1$d (с катушкой)</string>
     <string name="plastic_spool_net">Чистый пластик: %1$s (−%2$s)</string>
-    <string name="plastic_waste_label">Отходы (с банкой, г)</string>
+    <string name="plastic_waste_label">Отходы (с банкой)</string>
+    <string name="plastic_waste_before_recycle_label">Вес отходов с тарой до переработки</string>
+    <string name="plastic_waste_after_recycle_label">Вес отходов с тарой после переработки</string>
     <string name="plastic_waste_net">Чистые отходы: %1$s (−%2$s)</string>
+    <string name="plastic_waste_after_net">После переработки: %1$s (−%2$s)</string>
+    <string name="plastic_waste_recycle_loss">Потери при переработке: %1$s</string>
+    <string name="plastic_waste_recycle_calc">Переработка (%1$s × %2$s/г) = %3$s</string>
+    <string name="plastic_waste_status_label">Статус отходов</string>
+    <string name="plastic_waste_trash">В мусор</string>
+    <string name="plastic_waste_recycling">В переработку</string>
     <string name="plastic_total_preview">Итого пластика: %1$s • отходы: %2$s</string>
     <string name="plastic_save_button">Сохранить взвешивание</string>
     <string name="plastic_history_title">История взвешиваний</string>
     <string name="plastic_spool_chip">К%1$d: %2$s</string>
     <string name="plastic_waste_chip">Отходы: %1$s</string>
+    <string name="plastic_waste_recycled_chip">Переработка: %1$s</string>
+    <string name="plastic_recycle_dialog_title">Перевод в переработку</string>
+    <string name="plastic_recycle_dialog_desc">Укажите вес отходов с банкой (%1$s) после переработки. До переработки было: %2$s (чистыми).</string>
 
     <!-- Finance Screen -->
     <string name="screen_finance_title">Финансы</string>
@@ -209,18 +290,31 @@
     <string name="finance_earned_label">Заработано</string>
     <string name="finance_earned_sub">Продано %1$d шт.</string>
     <string name="finance_spent_label">Потрачено</string>
-    <string name="finance_spent_sub">%1$d шт. • пластик, электр. и отходы</string>
-    <string name="finance_comparison_title">Сравнение доходов и расходов</string>
+    <string name="finance_spent_sub">%1$d шт. • пластик, электр., прочее, отходы</string>
+    <string name="finance_chart_title">График продаж и пластика (7 линий)</string>
+    <string name="finance_chart_hint">Нажмите на линию в легенде, чтобы скрыть/показать. Коснитесь графика для значений.</string>
+    <string name="finance_chart_empty">Добавьте печати или взвешивания за выбранный период, чтобы увидеть график.</string>
+    <string name="chart_line_sales">Продажи (шт.)</string>
+    <string name="chart_line_total_plastic">Пластик всего</string>
+    <string name="chart_line_net_profit">Чистый заработок</string>
+    <string name="chart_line_spool1">Катушка 1</string>
+    <string name="chart_line_spool2">Катушка 2</string>
+    <string name="chart_line_spool3">Катушка 3</string>
+    <string name="chart_line_spool4">Катушка 4</string>
     <string name="finance_expenses_breakdown">Структура расходов</string>
+    <string name="finance_tooltip_hint">Нажмите на строку для подробного расчёта</string>
     <string name="finance_plastic_spent">Пластик PLA (%1$s)</string>
     <string name="finance_electricity_spent">Электричество (%1$d шт. × %2$s)</string>
+    <string name="finance_other_spent">Прочие расходы (%1$d шт. × %2$s)</string>
     <string name="finance_waste_latest">Отходы (%1$s, без банки %2$s)</string>
+    <string name="finance_waste_recycled_tag">переработка (%1$s/г)</string>
     <string name="finance_total_spent_row">Всего потрачено</string>
     <string name="finance_sold_cost">Себестоимость проданного</string>
     <string name="finance_sold_profit">Чистая прибыль с продаж</string>
     <string name="finance_stock_value">Остаток в наличии (по себестоим.)</string>
     <string name="finance_export_title">Экспорт и импорт</string>
-    <string name="finance_export_subtitle">Сохраняйте полный архив ZIP вместе с фотографиями или обычную таблицу CSV (поддерживаются все старые версии).</string>
+    <string name="finance_export_subtitle">Сохраняйте полный архив ZIP с фото, таблицу CSV или PDF-отчёт за выбранный период (совместимы все старые версии).</string>
+    <string name="finance_export_pdf_button">Отчёт в PDF (%1$s)</string>
     <string name="finance_export_zip_button">Бэкап с фото (ZIP)</string>
     <string name="finance_export_button">Только таблица (CSV)</string>
     <string name="finance_import_button">Импорт (ZIP или CSV)</string>
@@ -230,45 +324,74 @@
     <string name="dialog_import_photos">Найдено фото: %1$d</string>
     <string name="dialog_import_no_photos_note">В этом файле нет фотографий — перенесутся только данные.</string>
     <string name="dialog_import_weigh_ins">Замеров пластика: %1$d</string>
-    <string name="dialog_import_settings">Тарифы и вес тары будут обновлены из сводки.</string>
+    <string name="dialog_import_customers">Заказчиков: %1$d</string>
+    <string name="dialog_import_settings">Тарифы, единицы и вес тары будут обновлены из сводки.</string>
     <string name="dialog_import_hint">«Добавить» сохранит текущие записи и пропустит дубликаты. «Заменить» полностью перезапишет список (и фото при импорте ZIP).</string>
     <string name="action_import_append">Добавить</string>
     <string name="action_import_replace">Заменить</string>
-    <string name="finance_operations_title">Доходы и расходы по моделям</string>
+    <string name="finance_operations_title">Операции за период</string>
     <string name="finance_op_expense">Расход (%1$d шт.): −%2$s</string>
     <string name="finance_op_income">Продано %1$d шт.: +%2$s</string>
     <string name="finance_op_no_sales">Пока не продано</string>
     <string name="finance_op_personal">Для себя (не для продажи)</string>
+    <string name="finance_op_failed">Брак (расходы учтены)</string>
 
     <!-- Settings Screen -->
     <string name="screen_settings_title">Опции</string>
-    <string name="screen_settings_subtitle">Финансы, пластик, тарифы и оформление</string>
+    <string name="screen_settings_subtitle">Финансы, пластик, заказчики, тарифы и оформление</string>
     <string name="settings_sections_title">Разделы учёта</string>
-    <string name="settings_open_finance_desc">Баланс, расходы, отходы и таблица CSV</string>
-    <string name="settings_open_plastic_desc">4 катушки, отходы и взвешивание</string>
+    <string name="settings_open_finance_desc">Баланс, график, PDF и CSV/ZIP</string>
+    <string name="settings_open_plastic_desc">4 катушки, отходы и переработка</string>
+    <string name="settings_open_customers_desc">Контакты, заметки и история заказов</string>
     <string name="settings_plastic_due_badge">Пора взвесить</string>
     <string name="settings_cost_section">Себестоимость печати (PLA)</string>
     <string name="settings_price_per_kg">Цена за 1 кг пластика PLA</string>
     <string name="settings_electricity_per_unit">Электричество за 1 шт.</string>
-    <string name="settings_price_example">1 г = %1$s • модель 100 г = %2$s (пластик + электричество)</string>
-    <string name="settings_currency_fixed">Валюта учёта: российский рубль (₽)</string>
-    <string name="settings_tare_section">Вес тары при взвешивании</string>
+    <string name="settings_other_expense_per_unit">Прочие расходы на печать (клей/спирт)</string>
+    <string name="settings_price_example">1 г = %1$s • модель 100 г = %2$s (пластик + электр. + прочее)</string>
+    <string name="settings_round_price_title">Округление цены продажи до 0 или 5</string>
+    <string name="settings_round_price_desc">Автоматически округлять расчётную цену заказа и продажи</string>
+    <string name="settings_reminders_title">Уведомления за 1 день до сдачи</string>
+    <string name="settings_reminders_desc">Локальное напоминание оффлайн, без интернета</string>
+    <string name="settings_units_section">Валюта и единицы веса</string>
+    <string name="settings_currency_label">Валюта</string>
+    <string name="settings_weight_unit_label">Единицы веса</string>
+    <string name="settings_tare_section">Вес тары и переработка</string>
     <string name="settings_spool_tare">Вес пустой катушки</string>
     <string name="settings_waste_bin_tare">Вес банки отходов</string>
-    <string name="settings_tare_info">Вычитается автоматически при расчёте остатка на 4 катушках и чистых отходов.</string>
+    <string name="settings_recycle_price_per_gram">Цена переработанного пластика (за 1 г)</string>
+    <string name="settings_recycle_price_error">Введите цену не менее 0</string>
+    <string name="settings_tare_info">Тара вычитается автоматически при расчёте остатка на 4 катушках, отходов и веса после переработки.</string>
     <string name="settings_theme_section">Оформление</string>
     <string name="theme_system">Системная</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>
     <string name="settings_offline_title">Работает полностью офлайн</string>
-    <string name="settings_offline_desc">База данных и фотографии моделей сохраняются только в приватной памяти приложения.</string>
+    <string name="settings_offline_desc">База данных, заказчики и фотографии моделей сохраняются только в приватной памяти приложения.</string>
     <string name="settings_storage_records">Карточек в базе: %1$d (всего %2$d шт.)</string>
     <string name="settings_storage_photos">Локальные фото: %1$d (%2$s)</string>
     <string name="settings_app_version">Версия приложения: %1$s (сборка %2$d)</string>
     <string name="settings_backup_format">Формат бэкапа: v%1$d (совместим с %2$s) • БД v%3$d</string>
 
-    <!-- Single currency: RUB -->
-    <string name="currency_rub">Российский рубль</string>
+    <!-- Currencies -->
+    <string name="currency_rub">Рубль (₽)</string>
+    <string name="currency_usd">Доллар ($)</string>
+    <string name="currency_eur">Евро (€)</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_orders">Напоминания о заказах</string>
+    <string name="notification_channel_orders_desc">Оффлайн-уведомления за 1 день до сдачи заказа</string>
+    <string name="notification_order_tomorrow_title">Завтра срок сдачи заказа</string>
+    <string name="notification_order_tomorrow_body">Заказ «%1$s» нужно сдать завтра.</string>
+    <string name="notification_order_tomorrow_body_customer">Заказ «%1$s» (%2$s) нужно сдать завтра.</string>
+
+    <!-- Home-screen widget -->
+    <string name="widget_title">Слой — 3D-печать</string>
+    <string name="widget_plastic_label">Остаток пластика</string>
+    <string name="widget_order_label">Ближайший заказ</string>
+    <string name="widget_no_weigh_in">Нет замеров</string>
+    <string name="widget_no_active_orders">Активных заказов нет</string>
+    <string name="widget_open_app_hint">Нажмите, чтобы открыть Слой</string>
 
     <!-- Content descriptions -->
     <string name="cd_open_date_picker">Выбрать дату</string>
@@ -282,4 +405,5 @@
     <string name="cd_increase_qty">Увеличить количество</string>
     <string name="cd_open_settings">Открыть опции</string>
     <string name="cd_back">Назад</string>
+    <string name="cd_info">Подробный расчёт</string>
 </resources>
