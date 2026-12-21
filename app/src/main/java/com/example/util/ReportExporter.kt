@@ -3,6 +3,7 @@ package com.example.util
 import com.example.data.AppSettings
 import com.example.data.CustomerEntity
 import com.example.data.PrintRecordEntity
+import com.example.data.RecyclingEntryEntity
 import com.example.data.SpoolWeighInEntity
 import com.example.data.WasteStatus
 import com.example.ui.PrintStats
@@ -13,6 +14,7 @@ object ReportExporter {
         records: List<PrintRecordEntity>,
         weighIns: List<SpoolWeighInEntity>,
         customers: List<CustomerEntity> = emptyList(),
+        recyclingEntries: List<RecyclingEntryEntity> = emptyList(),
         settings: AppSettings,
         stats: PrintStats,
     ): String {
@@ -161,7 +163,11 @@ object ReportExporter {
         sb.appendLine()
         sb.appendLine(listOf("СВОДКА", "Значение").joinToString(";") { escapeCsv(it) })
         sb.appendLine(
-            listOf("Всего заработано (выручка), $cur", Formatters.formatCsvNumber(stats.totalEarned))
+            listOf("Всего заработано (выручка + переработка), $cur", Formatters.formatCsvNumber(stats.totalEarned))
+                .joinToString(";") { escapeCsv(it) }
+        )
+        sb.appendLine(
+            listOf("Доход от переработки, $cur", Formatters.formatCsvNumber(stats.recyclingEarned))
                 .joinToString(";") { escapeCsv(it) }
         )
         sb.appendLine(
@@ -294,6 +300,34 @@ object ReportExporter {
                         customer.name,
                         customer.contact,
                         customer.note,
+                    ).joinToString(";") { escapeCsv(it) }
+                )
+            }
+        }
+
+        if (recyclingEntries.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine(
+                listOf(
+                    "ПЕРЕРАБОТКА",
+                    "Вес до (г)",
+                    "Вес после (г)",
+                    "Переработано (г)",
+                    "Ставка ($cur/г)",
+                    "Доход ($cur)",
+                    "Заметка",
+                ).joinToString(";") { escapeCsv(it) }
+            )
+            recyclingEntries.sortedByDescending { it.dateMillis }.forEach { entry ->
+                sb.appendLine(
+                    listOf(
+                        Formatters.formatShortDate(entry.dateMillis),
+                        Formatters.formatCsvNumber(entry.weightBeforeGrams),
+                        entry.weightAfterGrams?.let(Formatters::formatCsvNumber).orEmpty(),
+                        if (entry.isCompleted) Formatters.formatCsvNumber(entry.recycledGrams) else "",
+                        Formatters.formatCsvNumber(entry.pricePerGram),
+                        if (entry.isCompleted) Formatters.formatCsvNumber(entry.incomeAmount) else "",
+                        entry.note,
                     ).joinToString(";") { escapeCsv(it) }
                 )
             }

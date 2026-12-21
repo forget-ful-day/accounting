@@ -4,6 +4,7 @@ import com.example.data.CurrencyOption
 import com.example.data.CustomerEntity
 import com.example.data.OrderStatus
 import com.example.data.PrintRecordEntity
+import com.example.data.RecyclingEntryEntity
 import com.example.data.SpoolWeighInEntity
 import com.example.data.WasteStatus
 import com.example.data.WeightUnit
@@ -39,6 +40,7 @@ data class ImportPreview(
     val records: List<PrintRecordEntity>,
     val weighIns: List<SpoolWeighInEntity>,
     val customers: List<CustomerEntity> = emptyList(),
+    val recyclingEntries: List<RecyclingEntryEntity> = emptyList(),
     val settings: ImportedSettings,
     val photoFileNames: Map<Int, String> = emptyMap(),
     val stagedPhotosCount: Int = 0,
@@ -48,7 +50,11 @@ data class ImportPreview(
     val detectedFormatLabel: String = "",
 ) {
     val isEmpty: Boolean
-        get() = records.isEmpty() && weighIns.isEmpty() && customers.isEmpty() && !settings.hasAnyValue
+        get() = records.isEmpty() &&
+            weighIns.isEmpty() &&
+            customers.isEmpty() &&
+            recyclingEntries.isEmpty() &&
+            !settings.hasAnyValue
 }
 
 object ReportImporter {
@@ -63,7 +69,7 @@ object ReportImporter {
         val cleaned = rawContent.removePrefix("\uFEFF")
         val allRows = parseCsvLines(cleaned)
         if (allRows.isEmpty()) {
-            return ImportPreview(emptyList(), emptyList(), emptyList(), ImportedSettings())
+            return ImportPreview(emptyList(), emptyList(), emptyList(), emptyList(), ImportedSettings())
         }
 
         val headerIndex = allRows.indexOfFirst { row ->
@@ -73,7 +79,7 @@ object ReportImporter {
             }
         }
         if (headerIndex < 0) {
-            return ImportPreview(emptyList(), emptyList(), emptyList(), ImportedSettings())
+            return ImportPreview(emptyList(), emptyList(), emptyList(), emptyList(), ImportedSettings())
         }
 
         val headerRow = allRows[headerIndex]
@@ -83,6 +89,7 @@ object ReportImporter {
         val photoFileNames = mutableMapOf<Int, String>()
         val weighIns = mutableListOf<SpoolWeighInEntity>()
         val customers = mutableListOf<CustomerEntity>()
+        val recyclingEntries = mutableListOf<RecyclingEntryEntity>()
         var pricePerKg: Double? = null
         var overheadPerUnit: Double? = null
         var otherExpensePerUnit: Double? = null
@@ -120,7 +127,7 @@ object ReportImporter {
                         i++
                         continue
                     }
-                    if (sumNorm == "взвешивания" || sumNorm == "заказчики") {
+                    if (sumNorm == "взвешивания" || sumNorm == "заказчики" || sumNorm == "переработка") {
                         break
                     }
                     val rawVal = sumRow.getOrNull(1)?.trim().orEmpty()
@@ -169,7 +176,7 @@ object ReportImporter {
                         continue
                     }
                     val wFirstNorm = normalizeHeader(wRow.firstOrNull().orEmpty())
-                    if (wFirstNorm == "сводка" || wFirstNorm == "итого" || wFirstNorm == "заказчики") {
+                    if (wFirstNorm == "сводка" || wFirstNorm == "итого" || wFirstNorm == "заказчики" || wFirstNorm == "переработка") {
                         break
                     }
                     parseWeighInRow(
@@ -192,7 +199,7 @@ object ReportImporter {
                     }
                     val cFirst = cRow.firstOrNull()?.trim().orEmpty()
                     val cFirstNorm = normalizeHeader(cFirst)
-                    if (cFirstNorm == "сводка" || cFirstNorm == "итого" || cFirstNorm == "взвешивания") {
+                    if (cFirstNorm == "сводка" || cFirstNorm == "итого" || cFirstNorm == "взвешивания" || cFirstNorm == "переработка") {
                         break
                     }
                     if (cFirst.isNotBlank()) {
@@ -201,6 +208,45 @@ object ReportImporter {
                                 name = cFirst,
                                 contact = cRow.getOrNull(1)?.trim().orEmpty(),
                                 note = cRow.getOrNull(2)?.trim().orEmpty(),
+                            )
+                        )
+                    }
+                    i++
+                }
+                continue
+            }
+            if (firstNorm == "переработка") {
+                i++
+                while (i < allRows.size) {
+                    val rRow = allRows[i]
+                    if (rRow.all { it.isBlank() }) {
+                        i++
+                        continue
+                    }
+                    val rFirst = rRow.firstOrNull()?.trim().orEmpty()
+                    val rFirstNorm = normalizeHeader(rFirst)
+                    if (rFirstNorm == "сводка" || rFirstNorm == "итого" || rFirstNorm == "взвешивания" || rFirstNorm == "заказчики") {
+                        break
+                    }
+                    val dateMillis = parseFlexibleDate(rFirst)
+                    val beforeGrams = rRow.getOrNull(1)?.let(::parseFlexibleDouble)
+                    if (dateMillis != null && beforeGrams != null && beforeGrams > 0.0) {
+                        val afterGrams = rRow.getOrNull(2)
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let(::parseFlexibleDouble)
+                            ?.coerceIn(0.0, beforeGrams)
+                        val rate = rRow.getOrNull(4)?.let(::parseFlexibleDouble)?.coerceAtLeast(0.0)
+                            ?: recycledPricePerGram
+                            ?: com.example.data.AppSettings.DEFAULT_RECYCLED_PRICE_PER_GRAM
+                        val note = rRow.getOrNull(6)?.trim().orEmpty()
+                        recyclingEntries.add(
+                            RecyclingEntryEntity(
+                                dateMillis = dateMillis,
+                                weightBeforeGrams = beforeGrams,
+                                weightAfterGrams = afterGrams,
+                                pricePerGram = rate,
+                                note = note,
+                                completedAt = if (afterGrams != null) dateMillis else null,
                             )
                         )
                     }
@@ -246,6 +292,7 @@ object ReportImporter {
             records = records,
             weighIns = weighIns,
             customers = customers,
+            recyclingEntries = recyclingEntries,
             settings = settings,
             photoFileNames = photoFileNames,
             sourceAppVersion = sourceAppVersion,

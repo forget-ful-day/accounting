@@ -289,6 +289,11 @@
     <string name="finance_balance_label">Баланс (заработано − потрачено)</string>
     <string name="finance_earned_label">Заработано</string>
     <string name="finance_earned_sub">Продано %1$d шт.</string>
+    <string name="finance_earned_sub_with_recycling">Продано %1$d шт. • переработка +%2$s</string>
+    <string name="finance_recycling_income_row">Переработка (%1$s)</string>
+    <string name="finance_op_recycling_title">Переработка пластика</string>
+    <string name="finance_op_recycling_detail">%1$s → %2$s (переработано %3$s × %4$s/г)</string>
+    <string name="finance_op_recycling_income">В доход: +%1$s</string>
     <string name="finance_spent_label">Потрачено</string>
     <string name="finance_spent_sub">%1$d шт. • пластик, электр., прочее, отходы</string>
     <string name="finance_chart_title">График продаж и пластика (7 линий)</string>
@@ -324,6 +329,7 @@
     <string name="dialog_import_photos">Найдено фото: %1$d</string>
     <string name="dialog_import_no_photos_note">В этом файле нет фотографий — перенесутся только данные.</string>
     <string name="dialog_import_weigh_ins">Замеров пластика: %1$d</string>
+    <string name="dialog_import_recycling">Переработок: %1$d</string>
     <string name="dialog_import_customers">Заказчиков: %1$d</string>
     <string name="dialog_import_settings">Тарифы, единицы и вес тары будут обновлены из сводки.</string>
     <string name="dialog_import_hint">«Добавить» сохранит текущие записи и пропустит дубликаты. «Заменить» полностью перезапишет список (и фото при импорте ZIP).</string>
@@ -341,7 +347,9 @@
     <string name="screen_settings_subtitle">Финансы, пластик, заказчики, тарифы и оформление</string>
     <string name="settings_sections_title">Разделы учёта</string>
     <string name="settings_open_finance_desc">Баланс, график, PDF и CSV/ZIP</string>
-    <string name="settings_open_plastic_desc">4 катушки, отходы и переработка</string>
+    <string name="settings_open_plastic_desc">4 катушки и банка отходов</string>
+    <string name="settings_open_recycling_desc">Взвешивание тары до/после и доход</string>
+    <string name="settings_recycling_active_badge">В работе: %1$d</string>
     <string name="settings_open_customers_desc">Контакты, заметки и история заказов</string>
     <string name="settings_plastic_due_badge">Пора взвесить</string>
     <string name="settings_cost_section">Себестоимость печати (PLA)</string>
@@ -406,4 +414,41 @@
     <string name="cd_open_settings">Открыть опции</string>
     <string name="cd_back">Назад</string>
     <string name="cd_info">Подробный расчёт</string>
+
+    <!-- Recycling Screen -->
+    <string name="screen_recycling_title">Переработка</string>
+    <string name="screen_recycling_subtitle">Взвесьте тару до и после — разница идёт в доходы</string>
+    <string name="recycling_hero_income">Записано в доходы</string>
+    <string name="recycling_hero_weight">Переработано</string>
+    <string name="recycling_hero_rate">Ставка</string>
+    <string name="recycling_hero_count">Сессий</string>
+    <string name="recycling_hero_active_badge">В процессе: %1$d</string>
+    <string name="recycling_rate_hint">Ставку (%1$s/г) можно изменить в разделе Опции → Вес тары и переработка.</string>
+    <string name="recycling_active_section">В процессе переработки</string>
+    <string name="recycling_active_before">Тара до переработки: %1$s</string>
+    <string name="recycling_active_hint">После переработки взвесьте ту же тару снова и введите её новый вес.</string>
+    <string name="recycling_new_title">Новая переработка</string>
+    <string name="recycling_new_hint">Сначала взвесьте тару с отходами до переработки. Поле «после» можно заполнить позже — тогда сессия сохранится как активная.</string>
+    <string name="recycling_before_label">Вес тары до переработки (г)</string>
+    <string name="recycling_after_label">Вес тары после переработки (г)</string>
+    <string name="recycling_after_optional_hint">Необязательно — можно указать, когда закончите</string>
+    <string name="recycling_note_label">Заметка (необязательно)</string>
+    <string name="recycling_note_hint">Например, чёрный PLA или обрезки</string>
+    <string name="recycling_preview_diff">Убавилось (переработано): %1$s</string>
+    <string name="recycling_preview_income">Будет записано в доходы: +%1$s (%2$s × %3$s/г)</string>
+    <string name="recycling_start_button">Сохранить вес до (начать)</string>
+    <string name="recycling_complete_button">Завершить и записать в доход</string>
+    <string name="recycling_error_before">Введите вес тары до переработки больше 0</string>
+    <string name="recycling_error_after_invalid">Введите корректный вес не меньше 0</string>
+    <string name="recycling_error_after_greater">Вес после не может быть больше веса до (%1$s)</string>
+    <string name="recycling_history_title">История переработки</string>
+    <string name="recycling_empty_title">Переработок пока нет</string>
+    <string name="recycling_empty_subtitle">Взвесьте тару до переработки, затем после — приложение посчитает сколько грамм убавилось и добавит сумму в доходы.</string>
+    <string name="recycling_card_weights">Было: %1$s → стало: %2$s</string>
+    <string name="recycling_card_result">Переработано: %1$s • %2$s/г</string>
+    <string name="recycling_dialog_delete_title">Удалить запись?</string>
+    <string name="recycling_dialog_delete_message">Удалить переработку от %1$s? Если она была завершена, доход будет пересчитан.</string>
+    <string name="msg_recycling_started">Вес до сохранён. Введите вес после, когда переработаете.</string>
+    <string name="msg_recycling_completed">Переработка завершена и записана в доходы!</string>
+    <string name="msg_recycling_deleted">Запись о переработке удалена.</string>
 </resources>

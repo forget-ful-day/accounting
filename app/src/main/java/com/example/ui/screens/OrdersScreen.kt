@@ -50,6 +50,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -279,22 +281,22 @@ private fun OrdersSummaryCard(
         colors = listOf(workshopColors.heroStart, workshopColors.heroEnd),
     )
     val heroText = Color(0xFFF7F5F2)
-    val heroMuted = Color(0xFFB8C4BC)
+    val heroMuted = Color(0xFFC8D4CC)
+    val accentColor = workshopColors.heroAccent
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
             .background(gradient)
+            .drawBehind {
+                drawRect(
+                    color = accentColor,
+                    size = Size(5.dp.toPx(), size.height),
+                )
+            }
             .testTag("orders_summary_card"),
     ) {
-        Box(
-            modifier = Modifier
-                .width(5.dp)
-                .matchParentSize()
-                .background(workshopColors.heroAccent)
-                .align(Alignment.CenterStart),
-        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()

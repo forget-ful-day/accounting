@@ -80,6 +80,7 @@ import com.example.ui.screens.ModelsScreen
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.screens.PlasticScreen
 import com.example.ui.screens.PrintLogScreen
+import com.example.ui.screens.RecyclingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.SloyTheme
 import com.example.ui.theme.ThemeMode
@@ -121,6 +122,7 @@ private fun isSecondaryDestination(destination: AppDestination): Boolean =
     destination == AppDestination.SETTINGS ||
         destination == AppDestination.FINANCE ||
         destination == AppDestination.PLASTIC ||
+        destination == AppDestination.RECYCLING ||
         destination == AppDestination.CUSTOMERS
 
 class MainActivity : ComponentActivity() {
@@ -185,7 +187,7 @@ private fun SloyApp(viewModel: MainViewModel) {
 
     val navigateBack = {
         currentDestination = when (currentDestination) {
-            AppDestination.FINANCE, AppDestination.PLASTIC -> AppDestination.SETTINGS
+            AppDestination.FINANCE, AppDestination.PLASTIC, AppDestination.RECYCLING -> AppDestination.SETTINGS
             AppDestination.CUSTOMERS -> customersReturnTo
             AppDestination.SETTINGS -> lastMainTab
             else -> AppDestination.LOG
@@ -221,6 +223,7 @@ private fun SloyApp(viewModel: MainViewModel) {
                                     AppDestination.SETTINGS -> stringResource(R.string.screen_settings_title)
                                     AppDestination.FINANCE -> stringResource(R.string.screen_finance_title)
                                     AppDestination.PLASTIC -> stringResource(R.string.screen_plastic_title)
+                                    AppDestination.RECYCLING -> stringResource(R.string.screen_recycling_title)
                                     AppDestination.CUSTOMERS -> stringResource(R.string.screen_customers_title)
                                     else -> stringResource(R.string.app_name)
                                 },
@@ -442,6 +445,13 @@ private fun SloyApp(viewModel: MainViewModel) {
                             onDeleteWeighIn = viewModel::deleteWeighIn,
                         )
 
+                        AppDestination.RECYCLING -> RecyclingScreen(
+                            uiState = uiState,
+                            onAddRecyclingEntry = viewModel::addRecyclingEntry,
+                            onCompleteRecyclingEntry = viewModel::completeRecyclingEntry,
+                            onDeleteRecyclingEntry = viewModel::deleteRecyclingEntry,
+                        )
+
                         AppDestination.FINANCE -> FinanceScreen(
                             uiState = uiState,
                             onTimePeriodChange = viewModel::setTimePeriod,
@@ -464,6 +474,7 @@ private fun SloyApp(viewModel: MainViewModel) {
                             uiState = uiState,
                             onOpenFinanceClick = { currentDestination = AppDestination.FINANCE },
                             onOpenPlasticClick = { currentDestination = AppDestination.PLASTIC },
+                            onOpenRecyclingClick = { currentDestination = AppDestination.RECYCLING },
                             onOpenCustomersClick = {
                                 customersReturnTo = AppDestination.SETTINGS
                                 currentDestination = AppDestination.CUSTOMERS

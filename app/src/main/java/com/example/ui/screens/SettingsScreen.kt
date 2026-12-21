@@ -83,6 +83,7 @@ fun SettingsScreen(
     uiState: MainUiState,
     onOpenFinanceClick: () -> Unit,
     onOpenPlasticClick: () -> Unit,
+    onOpenRecyclingClick: () -> Unit,
     onOpenCustomersClick: () -> Unit,
     onSaveCostSettings: (pricePerKg: Double, overheadPerUnit: Double, otherExpensePerUnit: Double) -> Unit,
     onSaveTareSettings: (spoolTareGrams: Double, wasteBinTareGrams: Double, recycledPricePerGram: Double) -> Unit,
@@ -260,6 +261,25 @@ fun SettingsScreen(
                             highlightBorder = uiState.isWeighInDue,
                             onClick = onOpenPlasticClick,
                             testTag = "open_plastic_button",
+                        )
+
+                        SettingsNavRow(
+                            icon = Icons.Rounded.Recycling,
+                            title = stringResource(R.string.screen_recycling_title),
+                            subtitle = if (uiState.stats.recyclingEarned > 0.0) {
+                                "${Formatters.formatGrams(uiState.stats.recycledGrams, settings.weightUnit)} • +${Formatters.formatMoney(uiState.stats.recyclingEarned, settings.currency)}"
+                            } else {
+                                stringResource(R.string.settings_open_recycling_desc)
+                            },
+                            badgeText = if (uiState.activeRecyclingEntries.isNotEmpty()) {
+                                stringResource(
+                                    R.string.settings_recycling_active_badge,
+                                    uiState.activeRecyclingEntries.size,
+                                )
+                            } else null,
+                            highlightBorder = uiState.activeRecyclingEntries.isNotEmpty(),
+                            onClick = onOpenRecyclingClick,
+                            testTag = "open_recycling_button",
                         )
 
                         SettingsNavRow(

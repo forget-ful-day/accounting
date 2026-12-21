@@ -15,6 +15,7 @@ import com.example.data.OrderStatus
 import com.example.data.PhotoStorageManager
 import com.example.data.PrintRecordEntity
 import com.example.data.PrintRepository
+import com.example.data.RecyclingEntryEntity
 import com.example.data.SettingsDataStore
 import com.example.data.SpoolWeighInEntity
 import com.example.data.StorageStats
@@ -46,6 +47,7 @@ enum class AppDestination(val route: String) {
     MODELS("models"),
     ORDERS("orders"),
     PLASTIC("plastic"),
+    RECYCLING("recycling"),
     FINANCE("finance"),
     CUSTOMERS("customers"),
     SETTINGS("settings"),
@@ -103,6 +105,10 @@ data class PrintStats(
     val totalElectricitySpent: Double = 0.0,
     val totalOtherSpent: Double = 0.0,
     val totalSpent: Double = 0.0,
+    val salesEarned: Double = 0.0,
+    val recyclingEarned: Double = 0.0,
+    val recycledGrams: Double = 0.0,
+    val recyclingCount: Int = 0,
     val totalEarned: Double = 0.0,
     val soldCostBasis: Double = 0.0,
     val profitOnSold: Double = 0.0,
@@ -154,6 +160,7 @@ data class MainUiState(
     val records: List<PrintRecordEntity> = emptyList(),
     val weighIns: List<SpoolWeighInEntity> = emptyList(),
     val customers: List<CustomerEntity> = emptyList(),
+    val recyclingEntries: List<RecyclingEntryEntity> = emptyList(),
     val settings: AppSettings = AppSettings(),
     val modelFilter: ModelFilter = ModelFilter.ALL,
     val modelSort: ModelSort = ModelSort.DATE_DESC,
@@ -166,6 +173,22 @@ data class MainUiState(
     val daysSinceLastWeighIn: Int? = null,
     val isWeighInDue: Boolean = true,
 ) {
+    val activeRecyclingEntries: List<RecyclingEntryEntity>
+        get() = recyclingEntries.filter { !it.isCompleted }
+
+    val completedRecyclingEntries: List<RecyclingEntryEntity>
+        get() = recyclingEntries
+            .filter { it.isCompleted }
+            .sortedWith(
+                compareByDescending<RecyclingEntryEntity> { it.dateMillis }
+                    .thenByDescending { it.completedAt ?: it.createdAt }
+            )
+
+    val periodCompletedRecyclingEntries: List<RecyclingEntryEntity>
+        get() {
+            val cutoff = periodCutoffMillis ?: return completedRecyclingEntries
+            return completedRecyclingEntries.filter { (it.completedAt ?: it.dateMillis) >= cutoff }
+        }
     val activeOrders: List<PrintRecordEntity>
         get() = records
             .filter { it.isActiveOrder }
@@ -275,6 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dao = database.printRecordDao(),
         weighInDao = database.spoolWeighInDao(),
         customerDao = database.customerDao(),
+        recyclingDao = database.recyclingEntryDao(),
         settingsDataStore = settingsDataStore,
         photoStorageManager = photoStorageManager,
     )
@@ -285,21 +309,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 4)
     val messages = _messages.asSharedFlow()
 
+    private data class DatabaseBundle(
+        val records: List<PrintRecordEntity>,
+        val weighIns: List<SpoolWeighInEntity>,
+        val customers: List<CustomerEntity>,
+        val recyclingEntries: List<RecyclingEntryEntity>,
+    )
+
     val uiState: StateFlow<MainUiState> = combine(
         combine(
             repository.allRecords,
             repository.allWeighIns,
             repository.allCustomers,
-        ) { records, weighIns, customers -> Triple(records, weighIns, customers) },
+            repository.allRecyclingEntries,
+        ) { records, weighIns, customers, recyclingEntries ->
+            DatabaseBundle(records, weighIns, customers, recyclingEntries)
+        },
         repository.settings,
         filtersFlow,
         storageStatsFlow,
-    ) { (records, weighIns, customers), settings, filters, storageStats ->
-        val allTimeStats = computeStats(records, weighIns, settings)
+    ) { bundle, settings, filters, storageStats ->
+        val records = bundle.records
+        val weighIns = bundle.weighIns
+        val customers = bundle.customers
+        val recyclingEntries = bundle.recyclingEntries
+
+        val allTimeStats = computeStats(records, weighIns, recyclingEntries, settings)
         val cutoff = filters.timePeriod.cutoffMillis()
         val periodRecords = if (cutoff == null) records else records.filter { it.printDateMillis >= cutoff }
         val periodWeighIns = if (cutoff == null) weighIns else weighIns.filter { it.dateMillis >= cutoff }
-        val periodStats = computeStats(periodRecords, periodWeighIns, settings, fallbackLatestWeighIn = weighIns.firstOrNull())
+        val periodRecycling = if (cutoff == null) {
+            recyclingEntries
+        } else {
+            recyclingEntries.filter { (it.completedAt ?: it.dateMillis) >= cutoff }
+        }
+        val periodStats = computeStats(
+            records = periodRecords,
+            weighIns = periodWeighIns,
+            recyclingEntries = periodRecycling,
+            settings = settings,
+            fallbackLatestWeighIn = weighIns.firstOrNull(),
+        )
 
         val latestDate = weighIns.firstOrNull()?.dateMillis
         val daysSince = latestDate?.let { dateMillis ->
@@ -316,6 +366,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             records = records,
             weighIns = weighIns,
             customers = customers,
+            recyclingEntries = recyclingEntries,
             settings = settings,
             modelFilter = filters.modelFilter,
             modelSort = filters.modelSort,
@@ -358,6 +409,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun computeStats(
         records: List<PrintRecordEntity>,
         weighIns: List<SpoolWeighInEntity>,
+        recyclingEntries: List<RecyclingEntryEntity>,
         settings: AppSettings,
         fallbackLatestWeighIn: SpoolWeighInEntity? = null,
     ): PrintStats {
@@ -384,13 +436,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val totalSpent = totalPlasticSpent + totalElectricitySpent + totalOtherSpent + latestWasteCost
 
-        val totalEarned = sellableRecords.sumOf { record ->
+        val completedRecycling = recyclingEntries.filter { it.isCompleted }
+        val recycledGrams = completedRecycling.sumOf { it.recycledGrams }
+        val recyclingEarned = completedRecycling.sumOf { it.incomeAmount }
+
+        val salesEarned = sellableRecords.sumOf { record ->
             record.safeSoldQuantity * (record.salePrice ?: 0.0)
         }
+        val totalEarned = salesEarned + recyclingEarned
         val soldCostBasis = sellableRecords.sumOf { record ->
             record.safeSoldQuantity * settings.unitCostFromBatch(record.totalGrams, record.safeQuantity)
         }
-        val profitOnSold = totalEarned - soldCostBasis
+        val profitOnSold = salesEarned - soldCostBasis
         val stockValueCost = sellableRecords.sumOf { record ->
             record.remainingQuantity * settings.unitCostFromBatch(record.totalGrams, record.safeQuantity)
         }
@@ -405,6 +462,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             totalElectricitySpent = totalElectricitySpent,
             totalOtherSpent = totalOtherSpent,
             totalSpent = totalSpent,
+            salesEarned = salesEarned,
+            recyclingEarned = recyclingEarned,
+            recycledGrams = recycledGrams,
+            recyclingCount = completedRecycling.size,
             totalEarned = totalEarned,
             soldCostBasis = soldCostBasis,
             profitOnSold = profitOnSold,
@@ -806,6 +867,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun addRecyclingEntry(
+        dateMillis: Long,
+        weightBeforeGrams: Double,
+        weightAfterGrams: Double?,
+        note: String,
+        onSuccess: () -> Unit = {},
+    ) {
+        val currentRate = uiState.value.settings.recycledPricePerGram.coerceAtLeast(0.0)
+        val completedNow = weightAfterGrams != null
+        viewModelScope.launch {
+            repository.addRecyclingEntry(
+                RecyclingEntryEntity(
+                    dateMillis = dateMillis,
+                    weightBeforeGrams = weightBeforeGrams.coerceAtLeast(0.0),
+                    weightAfterGrams = weightAfterGrams?.coerceIn(0.0, weightBeforeGrams.coerceAtLeast(0.0)),
+                    pricePerGram = currentRate,
+                    note = note.trim(),
+                    completedAt = if (completedNow) System.currentTimeMillis() else null,
+                )
+            )
+            _messages.tryEmit(
+                UiMessage.Text(
+                    if (completedNow) R.string.msg_recycling_completed else R.string.msg_recycling_started
+                )
+            )
+            onSuccess()
+        }
+    }
+
+    fun completeRecyclingEntry(
+        entry: RecyclingEntryEntity,
+        weightAfterGrams: Double,
+    ) {
+        val currentRate = if (entry.pricePerGram > 0.0) {
+            entry.pricePerGram
+        } else {
+            uiState.value.settings.recycledPricePerGram.coerceAtLeast(0.0)
+        }
+        viewModelScope.launch {
+            repository.updateRecyclingEntry(
+                entry.copy(
+                    weightAfterGrams = weightAfterGrams.coerceIn(0.0, entry.weightBeforeGrams.coerceAtLeast(0.0)),
+                    pricePerGram = currentRate,
+                    completedAt = System.currentTimeMillis(),
+                )
+            )
+            _messages.tryEmit(UiMessage.Text(R.string.msg_recycling_completed))
+        }
+    }
+
+    fun deleteRecyclingEntry(entry: RecyclingEntryEntity) {
+        viewModelScope.launch {
+            repository.deleteRecyclingEntry(entry)
+            _messages.tryEmit(UiMessage.Text(R.string.msg_recycling_deleted))
+        }
+    }
+
     fun saveCustomer(
         id: Long = 0L,
         name: String,
@@ -911,6 +1029,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         records = snapshot.records,
                         weighIns = snapshot.weighIns,
                         customers = snapshot.customers,
+                        recyclingEntries = snapshot.recyclingEntries,
                         settings = snapshot.settings,
                         stats = snapshot.stats,
                     )
@@ -968,6 +1087,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         records = snapshot.records,
                         weighIns = snapshot.weighIns,
                         customers = snapshot.customers,
+                        recyclingEntries = snapshot.recyclingEntries,
                         settings = snapshot.settings,
                         stats = snapshot.stats,
                     )
@@ -1062,15 +1182,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         records = recordsWithPhotos,
                         weighIns = preview.weighIns,
                         customers = preview.customers,
+                        recyclingEntries = preview.recyclingEntries,
                     )
                 } else {
                     val existingWeighKeys = snapshot.weighIns.mapTo(mutableSetOf()) { it.dedupKey() }
                     val newWeighIns = preview.weighIns.filter { existingWeighKeys.add(it.dedupKey()) }
                     val existingCustomerNames = snapshot.customers.mapTo(mutableSetOf()) { it.name.trim().lowercase() }
                     val newCustomers = preview.customers.filter { existingCustomerNames.add(it.name.trim().lowercase()) }
+                    val existingRecyclingKeys = snapshot.recyclingEntries.mapTo(mutableSetOf()) { it.dedupKey() }
+                    val newRecycling = preview.recyclingEntries.filter { existingRecyclingKeys.add(it.dedupKey()) }
                     repository.insertRecords(recordsWithPhotos)
                     repository.insertWeighIns(newWeighIns)
                     repository.insertCustomers(newCustomers)
+                    repository.insertRecyclingEntries(newRecycling)
                 }
 
                 preview.settings.pricePerKg?.let { repository.updatePricePerKg(it) }
@@ -1099,6 +1223,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun SpoolWeighInEntity.dedupKey(): String =
         "$dateMillis|${Math.round(spool1GrossGrams * 10)}|${Math.round(spool2GrossGrams * 10)}|${Math.round(spool3GrossGrams * 10)}|${Math.round(spool4GrossGrams * 10)}|${Math.round(wasteGrossGrams * 10)}"
+
+    private fun RecyclingEntryEntity.dedupKey(): String =
+        "$dateMillis|${Math.round(weightBeforeGrams * 10)}|${weightAfterGrams?.let { Math.round(it * 10) } ?: -1}"
 
     fun refreshStorageStats() {
         viewModelScope.launch {

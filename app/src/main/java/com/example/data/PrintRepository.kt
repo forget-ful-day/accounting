@@ -7,12 +7,14 @@ class PrintRepository(
     private val dao: PrintRecordDao,
     private val weighInDao: SpoolWeighInDao,
     private val customerDao: CustomerDao,
+    private val recyclingDao: RecyclingEntryDao,
     private val settingsDataStore: SettingsDataStore,
     val photoStorageManager: PhotoStorageManager,
 ) {
     val allRecords: Flow<List<PrintRecordEntity>> = dao.observeAll()
     val allWeighIns: Flow<List<SpoolWeighInEntity>> = weighInDao.observeAll()
     val allCustomers: Flow<List<CustomerEntity>> = customerDao.observeAll()
+    val allRecyclingEntries: Flow<List<RecyclingEntryEntity>> = recyclingDao.observeAll()
     val settings: Flow<AppSettings> = settingsDataStore.settings
 
     suspend fun addRecord(record: PrintRecordEntity): Long = dao.insert(record)
@@ -148,6 +150,12 @@ class PrintRepository(
 
     suspend fun deleteCustomer(customer: CustomerEntity) = customerDao.delete(customer)
 
+    suspend fun addRecyclingEntry(entry: RecyclingEntryEntity): Long = recyclingDao.insert(entry)
+
+    suspend fun updateRecyclingEntry(entry: RecyclingEntryEntity) = recyclingDao.update(entry)
+
+    suspend fun deleteRecyclingEntry(entry: RecyclingEntryEntity) = recyclingDao.delete(entry)
+
     suspend fun insertRecords(records: List<PrintRecordEntity>) {
         if (records.isNotEmpty()) dao.insertAll(records)
     }
@@ -160,10 +168,15 @@ class PrintRepository(
         if (customers.isNotEmpty()) customerDao.insertAll(customers)
     }
 
+    suspend fun insertRecyclingEntries(entries: List<RecyclingEntryEntity>) {
+        if (entries.isNotEmpty()) recyclingDao.insertAll(entries)
+    }
+
     suspend fun replaceAllData(
         records: List<PrintRecordEntity>,
         weighIns: List<SpoolWeighInEntity>,
         customers: List<CustomerEntity> = emptyList(),
+        recyclingEntries: List<RecyclingEntryEntity> = emptyList(),
     ) {
         dao.deleteAll()
         if (records.isNotEmpty()) dao.insertAll(records)
@@ -174,6 +187,10 @@ class PrintRepository(
         if (customers.isNotEmpty()) {
             customerDao.deleteAll()
             customerDao.insertAll(customers)
+        }
+        if (recyclingEntries.isNotEmpty()) {
+            recyclingDao.deleteAll()
+            recyclingDao.insertAll(recyclingEntries)
         }
     }
 

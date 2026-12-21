@@ -67,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -80,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppSettings
 import com.example.data.PrintRecordEntity
+import com.example.data.RecyclingEntryEntity
 import com.example.data.WasteStatus
 import com.example.ui.MainUiState
 import com.example.ui.TimePeriod
@@ -96,6 +99,7 @@ private enum class ExpenseDetailKey {
     ELECTRICITY,
     OTHER,
     WASTE,
+    RECYCLING_INCOME,
 }
 
 @Composable
@@ -114,6 +118,7 @@ fun FinanceScreen(
     val stats = uiState.periodStats
     val periodRecords = uiState.periodRecords
     val periodWeighIns = uiState.periodWeighIns
+    val periodRecycling = uiState.periodCompletedRecyclingEntries
     val settings = uiState.settings
     val currency = settings.currency
     val unit = settings.weightUnit
@@ -211,22 +216,22 @@ fun FinanceScreen(
                 val isPositive = stats.netBalance >= -0.004
                 val balanceColor = if (isPositive) Color(0xFF7BE8AB) else Color(0xFFFFB4AB)
                 val heroText = Color(0xFFF7F5F2)
-                val heroMuted = Color(0xFFB8C4BC)
+                val heroMuted = Color(0xFFC8D4CC)
+                val stripeColor = if (isPositive) workshopColors.heroAccent else Color(0xFFFFB56B)
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.large)
                         .background(heroGradient)
+                        .drawBehind {
+                            drawRect(
+                                color = stripeColor,
+                                size = Size(5.dp.toPx(), size.height),
+                            )
+                        }
                         .testTag("finance_balance_card"),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(5.dp)
-                            .matchParentSize()
-                            .background(if (isPositive) workshopColors.heroAccent else workshopColors.warning)
-                            .align(Alignment.CenterStart),
-                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -293,7 +298,15 @@ fun FinanceScreen(
                                     modifier = Modifier.testTag("finance_earned_value"),
                                 )
                                 Text(
-                                    text = stringResource(R.string.finance_earned_sub, stats.soldUnits),
+                                    text = if (stats.recyclingEarned > 0.0) {
+                                        stringResource(
+                                            R.string.finance_earned_sub_with_recycling,
+                                            stats.soldUnits,
+                                            Formatters.formatMoney(stats.recyclingEarned, currency),
+                                        )
+                                    } else {
+                                        stringResource(R.string.finance_earned_sub, stats.soldUnits)
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = heroMuted,
                                 )
@@ -477,6 +490,23 @@ fun FinanceScreen(
                             },
                             emphasized = true,
                         )
+                        if (stats.recyclingEarned > 0.0) {
+                            ExpandableFinanceLineRow(
+                                icon = Icons.Rounded.Recycling,
+                                label = stringResource(
+                                    R.string.finance_recycling_income_row,
+                                    Formatters.formatGrams(stats.recycledGrams, unit),
+                                ),
+                                value = Formatters.formatMoney(stats.recyclingEarned, currency, showPlus = true),
+                                valueColor = SloyThemeExtras.colors.profitText,
+                                expanded = expandedExpense == ExpenseDetailKey.RECYCLING_INCOME,
+                                detailText = "Завершено переработок: ${stats.recyclingCount}. Всего переработано ${Formatters.formatGrams(stats.recycledGrams, unit)} → в доходы записано +${Formatters.formatMoney(stats.recyclingEarned, currency)}.",
+                                onClick = {
+                                    expandedExpense = if (expandedExpense == ExpenseDetailKey.RECYCLING_INCOME) null else ExpenseDetailKey.RECYCLING_INCOME
+                                },
+                                testTag = "income_row_recycling",
+                            )
+                        }
                         FinanceLineRow(
                             icon = Icons.Rounded.Inventory2,
                             label = stringResource(R.string.finance_stock_value),
@@ -626,7 +656,7 @@ fun FinanceScreen(
                 )
             }
 
-            if (periodRecords.isEmpty()) {
+            if (periodRecords.isEmpty() && periodRecycling.isEmpty()) {
                 item(key = "empty_ops") {
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -658,6 +688,15 @@ fun FinanceScreen(
                     }
                 }
             } else {
+                items(
+                    items = periodRecycling,
+                    key = { "recycle_${it.id}" },
+                ) { entry ->
+                    FinanceRecyclingRowCard(
+                        entry = entry,
+                        settings = settings,
+                    )
+                }
                 items(
                     items = periodRecords,
                     key = { it.id },
@@ -715,6 +754,12 @@ fun FinanceScreen(
                     if (preview.weighIns.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.dialog_import_weigh_ins, preview.weighIns.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    if (preview.recyclingEntries.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.dialog_import_recycling, preview.recyclingEntries.size),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -1020,6 +1065,100 @@ private fun FinanceBatchRowCard(
                         record.hasAnySold -> workshopColors.profitText
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinanceRecyclingRowCard(
+    entry: RecyclingEntryEntity,
+    settings: AppSettings,
+) {
+    val workshopColors = SloyThemeExtras.colors
+    val after = entry.weightAfterGrams ?: entry.weightBeforeGrams
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        ),
+        border = BorderStroke(1.dp, workshopColors.profitText.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("finance_recycling_row_${entry.id}"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(workshopColors.profitContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Recycling,
+                    contentDescription = null,
+                    tint = workshopColors.profitText,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (entry.note.isNotBlank()) {
+                            "${stringResource(R.string.finance_op_recycling_title)} • ${entry.note}"
+                        } else {
+                            stringResource(R.string.finance_op_recycling_title)
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = Formatters.formatDate(entry.dateMillis),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Text(
+                    text = stringResource(
+                        R.string.finance_op_recycling_detail,
+                        Formatters.formatGrams(entry.weightBeforeGrams, settings.weightUnit),
+                        Formatters.formatGrams(after, settings.weightUnit),
+                        Formatters.formatGrams(entry.recycledGrams, settings.weightUnit),
+                        Formatters.formatMoney(entry.pricePerGram, settings.currency),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Text(
+                    text = stringResource(
+                        R.string.finance_op_recycling_income,
+                        Formatters.formatMoney(entry.incomeAmount, settings.currency),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = workshopColors.profitText,
                 )
             }
         }

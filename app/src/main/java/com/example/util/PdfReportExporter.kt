@@ -127,23 +127,24 @@ object PdfReportExporter {
 
         y += 108f
 
+        val extraSummaryParts = mutableListOf<String>()
         if (stats.totalOtherSpent > 0.0) {
-            canvas.drawText(
-                "Прочие расходы (клей/спирт): ${Formatters.formatMoney(stats.totalOtherSpent, cur)} • Прибыль с проданного: ${Formatters.formatMoney(stats.profitOnSold, cur, showPlus = true)}",
-                MARGIN_X,
-                y,
-                mutedPaint,
-            )
-            y += 18f
-        } else {
-            canvas.drawText(
-                "Прибыль с проданного: ${Formatters.formatMoney(stats.profitOnSold, cur, showPlus = true)} • Остаток на катушках: ${Formatters.formatGrams(stats.latestSpoolsRemainingGrams, unit)}",
-                MARGIN_X,
-                y,
-                mutedPaint,
-            )
-            y += 18f
+            extraSummaryParts.add("Прочие расходы: ${Formatters.formatMoney(stats.totalOtherSpent, cur)}")
         }
+        if (stats.recyclingEarned > 0.0) {
+            extraSummaryParts.add("Доход от переработки: +${Formatters.formatMoney(stats.recyclingEarned, cur)} (${Formatters.formatGrams(stats.recycledGrams, unit)})")
+        }
+        extraSummaryParts.add("Прибыль с проданного: ${Formatters.formatMoney(stats.profitOnSold, cur, showPlus = true)}")
+        if (stats.latestSpoolsRemainingGrams > 0.0) {
+            extraSummaryParts.add("Остаток на катушках: ${Formatters.formatGrams(stats.latestSpoolsRemainingGrams, unit)}")
+        }
+        canvas.drawText(
+            extraSummaryParts.joinToString(" • "),
+            MARGIN_X,
+            y,
+            mutedPaint,
+        )
+        y += 18f
 
         // Table Header
         canvas.drawText("Записи за период (${records.size})", MARGIN_X, y + 4f, headingPaint)

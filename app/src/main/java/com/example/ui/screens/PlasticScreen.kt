@@ -64,6 +64,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -840,7 +842,8 @@ private fun PlasticHeroCard(
         colors = listOf(workshopColors.heroStart, workshopColors.heroEnd),
     )
     val heroText = Color(0xFFF7F5F2)
-    val heroMuted = Color(0xFFB8C4BC)
+    val heroMuted = Color(0xFFC8D4CC)
+    val stripeColor = if (isDue) Color(0xFFFFB56B) else workshopColors.heroAccent
     val statusBg = if (isDue) Color(0xFF5A310B) else Color(0xFF194B33)
     val statusFg = if (isDue) Color(0xFFFFC58A) else Color(0xFF7BE8AB)
     val daysRemaining = if (daysSinceLastWeighIn != null) {
@@ -852,15 +855,14 @@ private fun PlasticHeroCard(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
             .background(gradient)
+            .drawBehind {
+                drawRect(
+                    color = stripeColor,
+                    size = Size(5.dp.toPx(), size.height),
+                )
+            }
             .testTag("plastic_hero_card"),
     ) {
-        Box(
-            modifier = Modifier
-                .width(5.dp)
-                .matchParentSize()
-                .background(if (isDue) workshopColors.warning else workshopColors.heroAccent)
-                .align(Alignment.CenterStart),
-        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
